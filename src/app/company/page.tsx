@@ -23,7 +23,7 @@ import {
   StatusTimeline,
   StatusTimelineSkeleton,
 } from "@/modules/company-app/components/company-overview";
-import { getCompanyWorkspaceApp, listCompanyCreators } from "@/modules/company-app/queries";
+import { countCompanyCreators, getCompanyWorkspaceApp } from "@/modules/company-app/queries";
 
 export const metadata: Metadata = { title: "Company overview" };
 
@@ -41,7 +41,7 @@ async function OrganizationName({ organization }: { organization: OrganizationPr
 
 /** Its own query after the app's: streams into the metrics row without holding the rest back. */
 async function CreatorsJoinedCount({ appId }: { appId: string }) {
-  return (await listCompanyCreators(appId)).length;
+  return countCompanyCreators(appId);
 }
 
 function Metrics({ appId }: { appId: string | null }) {

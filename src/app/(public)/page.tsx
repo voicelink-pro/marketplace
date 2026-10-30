@@ -1,10 +1,10 @@
 import { SearchX, Store } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { EmptyModule } from "@/components/states/empty-module";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { logUnexpected } from "@/lib/log";
 import { getViewer } from "@/modules/accounts/viewer";
 import {
   HOME_AUDIENCE_PARAM,
@@ -26,8 +26,6 @@ import { FeaturedCarousel } from "@/modules/catalog/components/featured-carousel
 import { FeaturedSlide } from "@/modules/catalog/components/featured-slide";
 import { ScrollRow } from "@/modules/catalog/components/scroll-row";
 import {
-  type CardPlanInfo,
-  cardPlanInfo,
   countCategories,
   FEATURED_MAX,
   FEATURED_MIN,
@@ -40,12 +38,14 @@ import {
 } from "@/modules/catalog/discover";
 import {
   buildAppDetailHref,
+  buildCatalogQueryString,
   DEFAULT_CATALOG_FILTERS,
   hasActiveCatalogFilters,
   parseCatalogFilters,
   type RawSearchParams,
 } from "@/modules/catalog/filters";
-import { type CatalogAppCard, getPublishedAppBySlug, listCatalogApps } from "@/modules/catalog/queries";
+import { loadCatalogPlanInfo } from "@/modules/catalog/plan-info";
+import { type CatalogAppCard, listCatalogApps } from "@/modules/catalog/queries";
 
 /** `?for=` wins; otherwise the same default the header toggle uses. */
 async function resolveAudience(
@@ -144,23 +144,6 @@ async function loadPublishedCatalog(): Promise<{
   return { apps, total: first.totalCount, complete: apps.length >= first.totalCount, loadedAt: Date.now() };
 }
 
-/** Billing chips and per-customer amounts for the apps on screen; an app is left out if its plans fail to load. */
-async function loadPlanInfo(apps: CatalogAppCard[]): Promise<Map<string, CardPlanInfo>> {
-  const slugs = [...new Set(apps.map((app) => app.slug))];
-  const entries = await Promise.all(
-    slugs.map(async (slug) => {
-      try {
-        const detail = await getPublishedAppBySlug(slug);
-        return detail ? ([slug, cardPlanInfo(detail.plans)] as const) : null;
-      } catch (error) {
-        logUnexpected("catalog.discover.plans", error);
-        return null;
-      }
-    }),
-  );
-  return new Map(entries.filter((entry) => entry !== null));
-}
-
 async function CatalogContent({
   searchParams,
   audience,
@@ -179,6 +162,14 @@ async function CatalogContent({
     showDiscover ? loadPublishedCatalog() : null,
   ]);
 
+  if (result.page !== filters.page) {
+    const params = new URLSearchParams(buildCatalogQueryString(filters, { page: result.page }));
+    const requestedAudience = parseHomeAudience(rawParams[HOME_AUDIENCE_PARAM]);
+    if (requestedAudience) params.set(HOME_AUDIENCE_PARAM, requestedAudience);
+    const query = params.toString();
+    redirect(query ? `/?${query}` : "/");
+  }
+
   const ranked = published?.complete ? sortByCommission(published.apps) : [];
   const featured = ranked.length >= FEATURED_MIN ? ranked.slice(0, FEATURED_MAX) : [];
   // A short catalog shows only Featured and All apps; the rows would repeat the same apps.
@@ -192,7 +183,9 @@ async function CatalogContent({
       published.apps.filter((app) => isNewListing(app.publishedAt, published.loadedAt)).length,
       published.total,
     );
-  const planInfo = await loadPlanInfo([...featured, ...topCommission, ...newest, ...result.items]);
+  const planInfo = await loadCatalogPlanInfo(
+    [...featured, ...topCommission, ...newest, ...result.items].map((app) => app.slug),
+  );
   const href = (app: CatalogAppCard) => buildAppDetailHref(app.slug, filters);
 
   let catalog: React.ReactNode;

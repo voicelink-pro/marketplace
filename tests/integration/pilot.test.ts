@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import type { Database } from '@/lib/supabase/database.types';
+import { siteConfig } from '@/config/site';
 import { normalizePaymentEvent } from '@/modules/payments/adapters';
 import { handlePaymentWebhook } from '@/modules/payments/ingress';
 import { sandboxProvider } from '@/modules/finance/provider.mjs';
@@ -193,9 +194,70 @@ describe('E9 connected pilot lifecycle and operational acceptance', () => {
     const inbox = value(await owner.rpc('ops_inbox')) as { tickets: { subject: string }[] };
     expect(inbox.tickets.some(t => t.subject === 'HTTP form acceptance')).toBe(true);
   });
-  it.skipIf(!base)('renders the current route inventory with authenticated SSR, including operational screens', async () => {
-    const routes: [string, string, string][] = [['/admin/integrations', 'admin', 'Integration health'], ['/admin/issues', 'admin', 'Support requests'], ['/notifications', 'owner', 'Notifications'], ['/support', 'owner', 'Pilot funding review'], ['/creator/payouts', 'creator', 'Payout history'], ['/company/funding', 'owner', 'Deposit history'], ['/creator/referrals/' + referral, 'creator', 'Commission accounting'], ['/company/integrations', 'owner', 'Integrations'], ['/apps/' + slug, 'other', 'E9 Pilot App'], ...(['/creator', '/creator/programs', '/creator/programs/' + slug, '/creator/links', '/creator/referrals', '/creator/earnings', '/creator/settings'].map(path => [path, 'creator', 'BoostLink'] as [string, string, string])), ...(['/company', '/company/app', '/company/app/preview', '/company/plans', '/company/creators', '/company/referrals', '/company/referrals/' + referral, '/company/settings'].map(path => [path, 'owner', 'BoostLink'] as [string, string, string])), ...(['/admin', '/admin/users', '/admin/finance', '/admin/payouts'].map(path => [path, 'admin', 'BoostLink'] as [string, string, string])), ['/account', 'owner', 'BoostLink']];
-    for (const [path, role, expected] of routes) { const r = await fetch(base + path, { headers: { cookie: cookies[role]! }, redirect: 'manual' });expect(r.status, path).toBe(200);const html = await r.text();expect(html, path).toContain(expected);expect(html, path).not.toContain('data-next-error');expect(html, path).not.toContain('Application error'); }
-    const denied = await fetch(base + '/admin/issues', { headers: { cookie: cookies.other! }, redirect: 'manual' });const html = await denied.text();expect(html).not.toContain('Pilot funding review');expect(html).not.toContain('Operational audit');
+  // Register every route separately: a failed screen must not hide later failures.
+  // Resolve fixture identifiers at execution time, after the lifecycle above.
+  type RouteCase = { path: string; role: 'owner' | 'creator' | 'admin' | 'other'; heading: string; content: string[] };
+  const routes: RouteCase[] = [
+    { path: '/admin/integrations', role: 'admin', heading: 'Integrations', content: ['Integration health', 'E9 Pilot App'] },
+    { path: '/admin/issues', role: 'admin', heading: 'Issues', content: ['Support requests', 'Pilot funding review', 'Operational audit'] },
+    { path: '/notifications', role: 'owner', heading: 'Notifications', content: ['The team replied to your support request.', 'An automatic top-up failed.'] },
+    { path: '/support', role: 'owner', heading: 'Support', content: ['Pilot funding review', 'The sandbox funding recovery was verified.', 'HTTP form acceptance'] },
+    { path: '/creator/payouts', role: 'creator', heading: 'Payouts', content: ['Payout history', 'paid'] },
+    { path: '/company/funding', role: 'owner', heading: 'Funding & statements', content: ['Deposit history', 'Automatic top-ups'] },
+    { path: '/creator/referrals/:referral', role: 'creator', heading: ':customer', content: ['Subscription commissions', 'Customer payment timeline', 'Monthly'] },
+    { path: '/company/integrations', role: 'owner', heading: 'Integrations', content: ['Configure event delivery, map identities and repair the durable payment queue.', 'monthly'] },
+    { path: '/apps/:slug', role: 'other', heading: 'E9 Pilot App', content: ['Disposable connected pilot acceptance.', 'Monthly'] },
+    { path: '/creator', role: 'creator', heading: 'Hi,', content: ['Your programs, links and results in one place.', 'E9 Pilot App'] },
+    { path: '/creator/programs', role: 'creator', heading: 'My programs', content: ['E9 Pilot App', 'E9 Pilot QA'] },
+    { path: '/creator/programs/:slug', role: 'creator', heading: 'E9 Pilot App', content: ['Pilot Instagram bio', 'Sandbox-only recurring commission with historical rates.'] },
+    { path: '/creator/links', role: 'creator', heading: 'Links', content: ['E9 Pilot App', 'Pilot Instagram bio'] },
+    { path: '/creator/referrals', role: 'creator', heading: 'Referrals', content: ['Referred customers', ':customer'] },
+    { path: '/creator/earnings', role: 'creator', heading: 'Earnings', content: ['Subscription commissions', 'Monthly statements', ':customer'] },
+    { path: '/creator/settings', role: 'creator', heading: 'Settings', content: ['Social profiles', 'Profiles companies see when you promote their app.'] },
+    { path: '/company', role: 'owner', heading: '', content: ['E9 Pilot QA', 'Your app, its program and its results.', 'E9 Pilot App'] },
+    { path: '/company/app', role: 'owner', heading: 'App profile', content: ['Published (Demo)', 'Sandbox-only recurring commission with historical rates.'] },
+    { path: '/company/app/preview', role: 'owner', heading: 'E9 Pilot App', content: ['Private draft preview', 'E9 Pilot QA', 'Monthly'] },
+    { path: '/company/plans', role: 'owner', heading: 'Plans & commissions', content: ['E9 Pilot App', 'Monthly', 'monthly'] },
+    { path: '/company/creators', role: 'owner', heading: 'Creators', content: ['Social profiles', 'Accepted terms', '1–1 of 1 creators'] },
+    { path: '/company/referrals', role: 'owner', heading: 'Referrals', content: ['Referred customers', ':customer'] },
+    { path: '/company/referrals/:referral', role: 'owner', heading: ':customer', content: ['Subscription commissions', 'Customer payment timeline', 'Monthly'] },
+    { path: '/company/settings', role: 'owner', heading: 'Settings', content: ['Your company account.', 'Team', 'Your role: Owner.'] },
+    { path: '/admin', role: 'admin', heading: 'Applications review', content: ['Open an application to inspect its checklist, plans and terms before making a review decision.', 'applications · Page'] },
+    { path: '/admin/apps/:app', role: 'admin', heading: 'Review application', content: ['E9 Pilot App', 'E9 Pilot QA', 'Monthly', 'Back to applications'] },
+    { path: '/admin/users', role: 'admin', heading: 'Users', content: ['Accounts on the marketplace, newest first.'] },
+    { path: '/admin/finance', role: 'admin', heading: 'Finance', content: ['Provider reconciliation', 'Finance audit'] },
+    { path: '/admin/payouts', role: 'admin', heading: 'Payouts', content: ['Payout history', 'paid'] },
+    { path: '/account', role: 'owner', heading: 'Account settings', content: ['Signed in as', 'Change password'] },
+  ];
+  const resolveFixture = (text: string) => text.replaceAll(':referral', referral).replaceAll(':slug', slug).replaceAll(':app', app).replaceAll(':customer', 'Customer #' + referral.replaceAll('-', '').slice(0, 12).toUpperCase());
+  // Ignore RSC payloads: a string present only in a script is not rendered content.
+  const renderedText = (html: string) => html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[^]*?-->/g, '').replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ').trim();
+
+  it.skipIf(!base).each(routes)('renders authenticated SSR $path for $role', async ({ path: template, role, heading, content }) => {
+    const path = resolveFixture(template);
+    const response = await fetch(base + path, { headers: { cookie: cookies[role]! }, redirect: 'manual' });
+    expect(response.status, path).toBe(200);
+    const html = await response.text();
+    expect(html, path).not.toContain('data-next-error');
+    expect(html, path).not.toContain('Application error');
+    const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
+    expect(headings, path).not.toHaveLength(0);
+    if (heading) expect(headings.map(match => renderedText(match[1]!)).join(' '), path).toContain(resolveFixture(heading));
+    const text = renderedText(html);
+    expect(text, path).toContain(siteConfig.name);
+    for (const expected of content) expect(text, path).toContain(resolveFixture(expected));
+  });
+
+  it.skipIf(!base).each(['/admin/issues', '/admin', '/admin/apps/:app'])('does not expose admin data at %s to another account', async template => {
+    const denied = await fetch(base + resolveFixture(template), { headers: { cookie: cookies.other! }, redirect: 'manual' });
+    const html = await denied.text();
+    expect([200, 404]).toContain(denied.status); // Streamed notFound can retain HTTP 200.
+    expect(html).toContain('NEXT_HTTP_ERROR_FALLBACK;404');
+    for (const privateContent of ['Pilot funding review', 'Operational audit', 'E9 Pilot App', 'E9 Pilot QA']) expect(html).not.toContain(privateContent);
   });
 });

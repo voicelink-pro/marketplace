@@ -91,4 +91,48 @@ Odtwarzać wyłącznie własne, zaufane archiwa. Dump może zawierać wykonywaln
 
 RPO/RTO, harmonogram oraz retencja produkcyjna nie zostały ustalone. Odtworzenie lokalne nie potwierdza odtworzenia DNS, SMTP, operatora ani całej infrastruktury.
 
+## Zależności i przygotowanie wdrożenia — 30.10.2026
+
+### Instalacja, build i runtime
+
+`shadcn@4.22.1` jest przypiętym narzędziem w `devDependencies`. Jego `shadcn/tailwind.css` jest importowany w `src/app/globals.css` i kompilowany podczas buildu. Komponenty UI pozostają kodem repozytorium. Nie trzeba instalować CLI ani jego `deepmerge` w środowisku uruchamiającym gotowy build.
+
+Etap budowania musi zawierać zależności deweloperskie, nawet gdy hosting ustawia `NODE_ENV=production`:
+
+```sh
+pnpm install --frozen-lockfile --prod=false
+pnpm audit:prod
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Publiczne `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` i `NEXT_PUBLIC_SITE_URL` muszą wskazywać właściwe środowisko już podczas buildu. Next wstawia publiczne zmienne do bundla; sama ich podmiana przy starcie nie przełącza zbudowanego klienta na inny projekt. Nie przekazywać klucza uprzywilejowanego do procesu web ani workerów.
+
+W odrębnym katalogu runtime instalować przez `pnpm install --frozen-lockfile --prod`, kopiować gotowe `.next`, `public` i konfigurację Next, a następnie uruchamiać `pnpm start`. Nie wykonywać `pnpm install --prod` w katalogu developerskim ani przed buildem. Dla workerów potrzebne są również ich skrypty, `scripts/worker-health.mjs`, importowane adaptery w `src/modules/payments` i `src/modules/finance` oraz zależności produkcyjne. Nie usuwać tych plików przez wdrożenie wyłącznie artefaktu web.
+
+Jeżeli serwer nie jest zarządzany przez platformę, proces Next powinien działać za reverse proxy z HTTPS i właściwymi limitami. Host musi obsługiwać Node 24+, SSR, cookies, Server Actions i strumieniowanie odpowiedzi; eksport statyczny nie obsługuje tej aplikacji. Te wskazówki opierają się na dokumentacji zainstalowanego Next 16.4.3 (`node_modules/next/dist/docs/01-app/02-guides/self-hosting.md`).
+
+### Kontrola zależności
+
+- `pnpm audit:prod` sprawdza produkcyjny graf od poziomu low; CI wykonuje tę komendę po instalacji z `--frozen-lockfile`. Znana podatność lub awaria rejestru zatrzymuje kontrolę. Nie zastosowano wyciszeń, `--ignore-unfixable` ani `--ignore-registry-errors`.
+- `pnpm audit:all` obejmuje również narzędzia development/build. **Pozostaje 1 low**: `deepmerge@4.3.1`, GHSA-gcqx-w48m-w2h4 przez CLI shadcn. Przeniesienie CLI ogranicza graf produkcyjny; nie naprawia samego pakietu ani nie usuwa ryzyka podczas uruchamiania CLI z niezaufanym wejściem.
+- Sprawdzono upstream 30.10.2026: najnowszy `deepmerge` to 4.3.1, advisory nie wskazuje wersji naprawionej. Nowszy `shadcn@4.23.0` nadal wymaga `deepmerge ^4.3.1`; sama aktualizacja CLI nie rozwiązuje zgłoszenia. Zachowano przetestowaną wersję 4.22.1 i dokładne przypięcie. Nie zastępowano zależności niekompatybilnym forkiem ani ręczną poprawką bez upstream.
+- Do czasu poprawki CLI wykonywać na zaufanej konfiguracji i świadomie wybranych rejestrach; nie importować przypadkowych adresów/komponentów w uprzywilejowanym środowisku. Po ukazaniu się poprawki zaktualizować przypięcie i lockfile, wykonać oba audyty oraz build i odbiór pilota.
+
+Źródła: [GitHub Advisory](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), [metadane shadcn 4.23.0](https://registry.npmjs.org/shadcn/4.23.0), [CLI shadcn](https://ui.shadcn.com/docs/cli).
+
+### Dane potrzebne do uruchomienia hostowanego pilota
+
+Przed operacjami zdalnymi trzeba wskazać platformę/projekt hostingu aplikacji i workerów, projekt Supabase staging oraz domenę. Sekrety należy skonfigurować bezpośrednio w menedżerze sekretów właściwego hostingu, bez wysyłania ich w wiadomości lub repozytorium. Odbiór wymaga następnie:
+
+1. Zastosowania migracji i szablonu `supabase/templates/confirmation.html` w docelowym Supabase oraz sprawdzenia Auth Site URL i allowlisty redirectów dla domeny HTTPS. Lokalny plik szablonu nie aktualizuje Supabase Cloud.
+2. Konfiguracji SMTP Auth i sprawdzenia rzeczywistej rejestracji/powrotu do oferty oraz resetu hasła. Mailpit jest wyłącznie lokalny; powiadomienia biznesowe E9 pozostają w aplikacji.
+3. Uruchomienia po jednym zestawie nadzorowanych workerów payments/commissions/finance. Zrestartowane globalne procesy mają raportować świeże heartbeats, a zewnętrzny monitoring ma obserwować exit 0/1/2 z `pnpm ops:check` i dostarczyć kontrolowany alarm. Ograniczony token backendu należy nadać dla tego środowiska; nie kopiować fixture tokenu z testów.
+4. Konfiguracji szyfrowanego backupu poza hostem, harmonogramu, retencji, RPO/RTO i alarmu niepowodzenia, a następnie odtworzenia na osobnym staging z osobną konfiguracją Auth/Storage/sekretów.
+5. Rejestracji stałych endpointów sandbox u operatorów i odbioru brakujących rzeczywistych scenariuszy Stripe/RevenueCat. Finansowanie i wypłaty E8 mają własny adapter sandbox; ich przejście w testach nie potwierdza Stripe Connect ani zgody operatora na prawdziwe środki.
+
+Bez skonfigurowanego i sprawdzonego środowiska powyższe pozycje pozostają **blocked**. Lokalne testy i czysty audyt produkcyjny nie zastępują odbioru hostingu. Live pozostaje wyłączone zgodnie z `docs/PILOT_CHECKLIST.md`.
+
 Źródła zweryfikowane 27.10.2026: [Supabase — backups](https://supabase.com/docs/guides/platform/backups), [Supabase — restore i ograniczenia zarządzanych schematów](https://supabase.com/docs/guides/self-hosting/restore-from-platform), [PostgreSQL — pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html), [Supabase — observability](https://supabase.com/docs/guides/observability).

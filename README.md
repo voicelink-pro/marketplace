@@ -33,10 +33,14 @@ pnpm admin:grant --email person@example.com --by "your name" --note "reason"
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm audit:prod                   # production dependencies; also enforced by CI
+pnpm audit:all                    # includes development/build tools
 pnpm db:reset && pnpm db:advisors && pnpm test:integration   # needs pnpm db:start
 ```
 
 `pnpm test` runs the migrations on in-process Postgres (PGlite) and checks RLS, grants and limits without Docker. The integration suite checks the same rules through the real Data API, plus concurrency, company review and private Storage. It reads local credentials from `supabase status` when explicit test credentials are absent, and fails instead of silently skipping when no stack is available.
+
+Builds require development dependencies: use `pnpm install --frozen-lockfile --prod=false` before `pnpm build`, including when the host sets `NODE_ENV=production`. The pinned `shadcn` CLI supplies `shadcn/tailwind.css` during the build and belongs to `devDependencies`. Run the completed build with production dependencies; do not build from a production-only install. See [deployment and dependency controls](docs/OPERATIONS_AND_RECOVERY.md#zależności-i-przygotowanie-wdrożenia--30102026) for the remaining development advisory and hosted acceptance requirements.
 
 This project uses ports **55321–55329** so it can run beside other Supabase projects. The app remains on port 3000. `pnpm dev` and `pnpm build` use Next.js Webpack with the official Tailwind PostCSS plugin; Instrument Sans is bundled locally with its OFL license. Cache Components and Partial Prefetching are explicitly enabled.
 

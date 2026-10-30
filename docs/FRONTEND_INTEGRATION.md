@@ -39,6 +39,20 @@ Backend E5–E9 ma już działające widoki: Referrals, szczegóły klienta, Ear
 
 Pliki szczególnie narażone na konflikty: `src/app/**/page.tsx`, `layout.tsx`, `src/components/layout/account-menu.tsx`, nawigacja, komponenty formularzy, `package.json` i lockfile. Nowe moduły biznesowe, migracje, zapytania, akcje i testy pozostają źródłem działania funkcji.
 
+## Kolejka administratora po F07 (28.10.2026)
+
+- `/admin` pokazuje podsumowania zgłoszeń `submitted`, po 20 na stronę. Filtry `status=submitted|rejected|draft|published` i `page` obsługują pozostałe stany i nawigację; brak statusu oznacza `submitted`. `listAppsForAdminReview(filters)` zwraca teraz `{ items, totalCount, page, pageSize, totalPages }`, a nie tablicę pełnych workspace'ów. Licznik jest dokładny dla wybranego statusu, niezależnie od liczby elementów strony.
+- Pełny formularz decyzji znajduje się pod `/admin/apps/[id]`; `getAppForAdminReview(id)` pobiera dane tylko tej aplikacji. Query `status` i `page` zachowuje kontekst linku powrotnego. Budowanie URL-i i walidacja: `src/modules/company-app/admin-review.ts`.
+- Linki kolejki do szczegółów mają `prefetch={false}`. Zachować tę właściwość: automatyczne pobieranie całych szczegółów dla każdej widocznej pozycji ponownie wprowadziłoby nadmiar odczytów. Strona listy nie powinna pobierać planów, historii ani pełnych opisów wszystkich firm.
+- `AdminReviewCard` i `reviewSubmittedApp` zachowują istniejące pola formularza, szczególnie `appId`, `reviewRevision`, `decision`, `environment`, `reason`, oraz ochronę przed nieaktualną decyzją. Lista i szczegóły sprawdzają rolę w warstwie danych, a layout zachowuje `AdminGate`/`Suspense`. Dostęp właściciela do jego aplikacji nie daje mu dostępu do panelu administratora.
+
+## Twórcy firmy po F08 (28.10.2026)
+
+- KPI „Creators joined” korzysta z `countCompanyCreators(appId)`: dokładny count członkostw przez HEAD, bez pobierania listy profili. Nie wyliczać go z długości tablicy bieżącej strony.
+- `listCompanyCreators(appId, page = 1)` zwraca teraz `{ items, totalCount, page, pageSize, totalPages }`; `items` zawiera maksymalnie 20 twórców z pełnymi linkami społecznościowymi i faktyczną zaakceptowaną wersją warunków. Profile/linki dotyczą tylko bieżącej strony. Sortowanie: `joined_at desc, id asc`.
+- `/company/creators?page=N` ma Previous/Next i prawdziwy zakres względem całości. Nieaktualna strona wraca na pierwszą. Parser i linki: `src/modules/company-app/creators-pagination.ts`. W widoku listy `getCompanyAppId(organizationId)` zastępuje pełny workspace potrzebny wcześniej tylko po ID aplikacji.
+- Warstwa odczytu sprawdza zalogowanego użytkownika, jego członkostwo w organizacji aplikacji albo rolę platform admina i zachowuje RLS. Obca firma i twórca jedynie dołączony do programu nie mają dostępu do tych odczytów firmowych. Awarii count/profili/linków nie zamieniać w zero ani pustą listę; brak historycznej wersji warunków nie oznacza automatycznie v1.
+
 ## Właściciele odbioru
 
 Karol/Codex: logika, dane, bezpieczeństwo, integracje i techniczny przepływ. Rochu: prezentacja i użyteczność. Wspólnie: działanie formularzy na docelowym UI, mobile/desktop, dostępność i odbiór całego produktu.

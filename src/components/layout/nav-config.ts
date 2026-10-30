@@ -61,6 +61,7 @@ export const PANEL_NAV: Record<PanelArea, NavItem[]> = {
 };
 
 export function isActive(pathname: string, href: string, areaRoot: string): boolean {
+  if (href === "/admin" && pathname.startsWith("/admin/apps/")) return true;
   if (href === areaRoot) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }

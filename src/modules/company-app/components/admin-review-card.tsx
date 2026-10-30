@@ -71,9 +71,9 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
 
   return (
     <Card className={reviewing ? "ring-2 ring-primary" : undefined}>
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
+      <CardHeader className="min-w-0 gap-2">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             {app.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -86,9 +86,9 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                 {app.name.slice(0, 1).toUpperCase()}
               </span>
             )}
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-lg">{app.name}</CardTitle>
+                <CardTitle className="min-w-0 break-words text-lg">{app.name}</CardTitle>
                 <Badge
                   variant={
                     app.status === "submitted"
@@ -110,7 +110,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                 </Badge>
                 <Badge variant="outline">Demo sandbox</Badge>
               </div>
-              <CardDescription>
+              <CardDescription className="break-words">
                 {app.organizationName} · Slug: <code>/apps/{app.slug}</code>
               </CardDescription>
             </div>
@@ -130,9 +130,9 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
       </CardHeader>
 
       <ReviewBody collapsed={!reviewing}>
-      <CardContent className="flex flex-col gap-5 border-t pt-4">
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="flex flex-col gap-2 text-sm">
+      <CardContent className="flex min-w-0 flex-col gap-5 border-t pt-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Tagline & description</span>
             <p className="font-medium">{app.tagline || "—"}</p>
             <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
@@ -158,7 +158,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
           </div>
 
           {/* Admin review checklist */}
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <span className="text-xs font-medium text-muted-foreground">Review checklist</span>
             <div className="grid gap-1.5">
               {checklist.items.map((item) => (
@@ -166,7 +166,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                   key={item.id}
                   className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
                 >
-                  <span className="truncate">{item.label}</span>
+                  <span className="min-w-0 flex-1">{item.label}</span>
                   {item.complete ? (
                     <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-ink">
                       <Check aria-hidden className="size-3.5" />
