@@ -33,7 +33,7 @@ describe("F07 queue and selected detail on PGlite with real RLS", () => {
     expect(submitted).toMatchObject({ totalCount: 1, page: 1, totalPages: 1 });
     expect(submitted.items[0]!.submittedAt).toMatch(/^\d{4}-/);
     const published = await listAppsForAdminReview({ status: "published", page: 1 });
-    expect(published.totalCount).toBe(8);
+    expect(published.totalCount).toBe(10);
     expect(published.items.every((app) => app.status === "published")).toBe(true);
     expect((await listAppsForAdminReview({ status: "draft", page: 1 })).items.map((app) => app.slug)).toEqual(["stealth-draft-app"]);
   });

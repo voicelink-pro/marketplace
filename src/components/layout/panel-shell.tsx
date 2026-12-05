@@ -1,113 +1,147 @@
-import Link from "next/link";
 import { Suspense } from "react";
+import { PageBrandMark } from "@/components/brand/brand-mark-backdrop";
 import { Logo } from "@/components/brand/logo";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { getViewer } from "@/modules/accounts/viewer";
-import { AccountMenu } from "./account-menu";
-import { MobileNav } from "./mobile-nav";
-import { PANEL_LABELS, type PanelArea } from "./nav-config";
-import { PanelNav } from "./panel-nav";
-import { ThemeToggle } from "./theme-toggle";
+import { getViewer, primaryOrganization } from "@/modules/accounts/viewer";
+import { AccountMenu, AccountMenuSkeleton } from "./account-menu";
+import { ActiveMobileTabBar, MobileTabBar } from "./mobile-tab-bar";
+import { PANEL_NAV, type PanelArea } from "./nav-config";
+import { ActiveNotificationsBell, NotificationsBell } from "./notifications-bell";
+import { ActivePanelBreadcrumb, PanelBreadcrumb } from "./panel-breadcrumb";
+import {
+  ActivePanelNavGroups,
+  ActivePanelNavSecondary,
+  PanelNavGroups,
+  PanelNavSecondary,
+} from "./panel-nav";
+import { PanelSearchIconTrigger, PanelSearchProvider, PanelSearchTrigger } from "./panel-search";
+import { PanelSearchSource } from "./panel-search-items";
+import { SidebarBalance } from "./sidebar-balance";
 
-async function ContextSwitch({ area }: { area: PanelArea }) {
+async function PanelAccount({ area }: { area: PanelArea }) {
   const viewer = await getViewer();
-  if (!viewer || area === "admin") return null;
-  const hasCompany = viewer.organizations.length > 0;
-  if (!viewer.creator || !hasCompany) return null;
-
-  const options: { area: "creator" | "company"; href: string }[] = [
-    { area: "creator", href: "/creator" },
-    { area: "company", href: "/company" },
-  ];
-  return (
-    <nav aria-label="Switch workspace" className="flex rounded-lg bg-muted p-0.5 text-sm">
-      {options.map((option) => (
-        <Link
-          key={option.area}
-          href={option.href}
-          aria-current={option.area === area ? "page" : undefined}
-          className={cn(
-            "rounded-md px-3 py-1.5 font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-            option.area === area && "bg-card text-foreground shadow-xs",
-          )}
-        >
-          {PANEL_LABELS[option.area]}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-async function PanelAccount() {
-  const viewer = await getViewer();
-  if (!viewer) return null;
+  if (!viewer) return <AccountMenuSkeleton />;
   return (
     <AccountMenu
+      area={area}
       account={{
         displayName: viewer.displayName,
         email: viewer.email,
         isAdmin: viewer.isAdmin,
         isCreator: viewer.creator !== null,
-        hasCompany: viewer.organizations.length > 0,
+        companyName: primaryOrganization(viewer)?.name ?? null,
       }}
     />
   );
 }
 
 /**
- * Desktop: sticky sidebar + topbar. Mobile: topbar with a sheet menu.
- * Everything that reads the session streams in behind Suspense.
+ * Three zones: the side ones share the leftover width equally, so the search
+ * trigger stays centered. The left zone never goes below its natural width
+ * (the breadcrumb never truncates); when space runs out the search shrinks
+ * first, down to 13rem. Phones get the logo on the left and search, bell and
+ * avatar on the right.
+ */
+function SiteHeader({ area, hasTabs }: { area: PanelArea; hasTabs: boolean }) {
+  return (
+    <header className="sticky top-0 z-40 flex h-(--header-height) w-full shrink-0 items-center gap-3 border-b bg-background/85 px-3 backdrop-blur sm:px-4">
+      <div className="flex min-w-max flex-1 basis-0 items-center gap-2">
+        {/* With a tab bar, phones open the menu from "More". */}
+        <SidebarTrigger
+          size="icon-lg"
+          aria-label="Toggle sidebar"
+          className={cn("shrink-0", hasTabs && "hidden md:inline-flex")}
+        />
+        <Logo href={PANEL_NAV[area].home} className="shrink-0" />
+        <Separator orientation="vertical" className="mx-1 hidden h-5 self-center! lg:block" />
+        <Suspense fallback={<PanelBreadcrumb area={area} pathname={null} />}>
+          <ActivePanelBreadcrumb area={area} />
+        </Suspense>
+      </div>
+      <div className="hidden min-w-52 shrink md:block md:w-90 xl:w-140">
+        <PanelSearchTrigger />
+      </div>
+      <div className="flex flex-1 basis-0 items-center justify-end gap-1">
+        <PanelSearchIconTrigger className="md:hidden" />
+        <Suspense fallback={<NotificationsBell />}>
+          <ActiveNotificationsBell />
+        </Suspense>
+        <Suspense fallback={<AccountMenuSkeleton />}>
+          <PanelAccount area={area} />
+        </Suspense>
+      </div>
+    </header>
+  );
+}
+
+function AppSidebar({ area }: { area: PanelArea }) {
+  return (
+    <Sidebar collapsible="icon" className="top-(--header-height) h-[calc(100svh-var(--header-height))]!">
+      {area === "admin" ? null : (
+        <SidebarHeader className="pb-0">
+          <SidebarBalance area={area} />
+        </SidebarHeader>
+      )}
+      <SidebarContent className="py-2">
+        <Suspense fallback={<PanelNavGroups area={area} pathname={null} />}>
+          <ActivePanelNavGroups area={area} />
+        </Suspense>
+      </SidebarContent>
+      <SidebarFooter className="border-t">
+        <Suspense fallback={<PanelNavSecondary area={area} pathname={null} />}>
+          <ActivePanelNavSecondary area={area} />
+        </Suspense>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+/**
+ * Full-width sticky header with the sidebar below it (shadcn sidebar-16).
+ * From md the sidebar collapses to icons; on phones it is a sheet opened from
+ * the header or the tab bar. Everything that reads the session or the
+ * pathname streams in behind Suspense, so the shell itself stays static.
  */
 export function PanelShell({ area, children }: { area: PanelArea; children: React.ReactNode }) {
-  const home = area === "admin" ? "/admin" : `/${area}`;
+  const hasTabs = PANEL_NAV[area].mobileTabs.length > 0;
   return (
-    <div className="min-h-dvh w-full bg-background text-foreground lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r bg-sidebar px-3 py-4 lg:flex">
-        <div className="flex flex-col gap-1 px-2">
-          <Logo href={home} />
-          <span className="pl-[2.125rem] text-xs text-muted-foreground">{PANEL_LABELS[area]} workspace</span>
-        </div>
+    <SidebarProvider className="flex-col [--header-height:calc(--spacing(14))]">
+      <PanelSearchProvider area={area}>
         <Suspense fallback={null}>
-          <PanelNav area={area} />
+          <PanelSearchSource area={area} />
         </Suspense>
-        {/* Creators get "Browse apps" in the main navigation instead. */}
-        {area !== "creator" ? (
-          <div className="mt-auto px-2 text-xs text-muted-foreground">
-            <Link href="/" className="hover:text-foreground">
-              Browse the marketplace
-            </Link>
-          </div>
+        <SiteHeader area={area} hasTabs={hasTabs} />
+        <div className="flex flex-1">
+          <AppSidebar area={area} />
+          <SidebarInset
+            className={cn(
+              "isolate min-w-0 overflow-clip px-4 py-6 sm:px-6 lg:px-8 lg:py-8",
+              // Room for the fixed tab bar on phones.
+              hasTabs && "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 lg:pb-8",
+            )}
+          >
+            <PageBrandMark />
+            <div className="mx-auto w-full max-w-6xl">{children}</div>
+          </SidebarInset>
+        </div>
+        {hasTabs ? (
+          <Suspense fallback={<MobileTabBar area={area} pathname={null} />}>
+            <ActiveMobileTabBar area={area} />
+          </Suspense>
         ) : null}
-      </aside>
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur sm:px-4 lg:px-8">
-          <MobileNav
-            area={area}
-            contextSwitch={
-              <Suspense fallback={null}>
-                <ContextSwitch area={area} />
-              </Suspense>
-            }
-          />
-          <Logo href={home} className="lg:hidden" />
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
-            <ThemeToggle />
-            <Suspense fallback={null}>
-              <div className="hidden sm:block">
-                <ContextSwitch area={area} />
-              </div>
-            </Suspense>
-            <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
-              <PanelAccount />
-            </Suspense>
-          </div>
-        </header>
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
-        </main>
-      </div>
-    </div>
+      </PanelSearchProvider>
+    </SidebarProvider>
   );
 }
 

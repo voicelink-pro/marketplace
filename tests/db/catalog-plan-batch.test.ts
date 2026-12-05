@@ -24,10 +24,10 @@ describe("F06 batch query on real PGlite with anonymous RLS", () => {
 
   it("matches detail plans for every published seed app and excludes draft/submitted plans", async () => {
     const page = await listCatalogApps(DEFAULT_CATALOG_FILTERS, 48);
-    expect(page.totalCount).toBe(8);
+    expect(page.totalCount).toBe(10);
     const slugs = page.items.map((app) => app.slug);
     const plans = await listPublishedPlanRates([...slugs, "stealth-draft-app", "pending-review-app"]);
-    expect(plans.size).toBe(8);
+    expect(plans.size).toBe(10);
     expect(plans.has("stealth-draft-app")).toBe(false);
     expect(plans.has("pending-review-app")).toBe(false);
     for (const slug of slugs) {

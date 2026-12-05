@@ -79,7 +79,7 @@ describe('E9 connected pilot lifecycle and operational acceptance', () => {
   });
   it('prepares a company app, plans, integration and confirmed funding before publication', async () => {
     org = value(await owner.rpc('create_organization', { p_name: 'E9 Pilot QA' }));app = value(await owner.rpc('create_app', { p_organization_id: org, p_name: 'E9 Pilot App' }));slug = 'pilot-' + randomUUID();
-    value(await owner.rpc('save_app_draft', { p_app_id: app, p_name: 'E9 Pilot App', p_slug: slug, p_tagline: 'Disposable connected pilot acceptance.', p_description: 'A disposable test application exercising the complete company, creator, payments and accounting lifecycle.', p_categories: ['productivity'], p_platforms: ['web'], p_languages: ['en'], p_website_url: 'https://pilot.example.test', p_logo_url: '/demo/logo-pulse.svg', p_cover_image_url: '/demo/cover-pulse.svg', p_terms_text: 'Sandbox-only recurring commission with historical rates.' }));
+    value(await owner.rpc('save_app_draft', { p_app_id: app, p_name: 'E9 Pilot App', p_slug: slug, p_tagline: 'Disposable connected pilot acceptance.', p_description: 'A disposable test application exercising the complete company, creator, payments and accounting lifecycle.', p_categories: ['productivity'], p_platforms: ['web'], p_languages: ['en'], p_website_url: 'https://pilot.example.test', p_logo_url: '/demo/presets/logo-orbitly.png', p_cover_image_url: '/demo/presets/orbitly.png', p_terms_text: 'Sandbox-only recurring commission with historical rates.' }));
     plan = value(await owner.rpc('upsert_app_plan', { p_app_id: app, p_name: 'Monthly', p_external_plan_key: 'monthly', p_billing_interval: 'month', p_price_minor: 1000, p_currency: 'EUR', p_commission_bps: 1500 }));
     integration = value(await owner.rpc('configure_payment_integration', { p_app_id: app, p_provider: 'generic', p_environment: 'sandbox', p_account: 'e9_fixture_account', p_credential_ref: 'E9_PILOT_GENERIC' }));
     const source = await owner.rpc('set_payment_source', { p_integration: integration, p_store: 'generic' });if (source.error) throw source.error;
@@ -207,12 +207,12 @@ describe('E9 connected pilot lifecycle and operational acceptance', () => {
     { path: '/creator/referrals/:referral', role: 'creator', heading: ':customer', content: ['Subscription commissions', 'Customer payment timeline', 'Monthly'] },
     { path: '/company/integrations', role: 'owner', heading: 'Integrations', content: ['Configure event delivery, map identities and repair the durable payment queue.', 'monthly'] },
     { path: '/apps/:slug', role: 'other', heading: 'E9 Pilot App', content: ['Disposable connected pilot acceptance.', 'Monthly'] },
-    { path: '/creator', role: 'creator', heading: 'Hi,', content: ['Your programs, links and results in one place.', 'E9 Pilot App'] },
-    { path: '/creator/programs', role: 'creator', heading: 'My programs', content: ['E9 Pilot App', 'E9 Pilot QA'] },
+    { path: '/creator', role: 'creator', heading: 'Welcome back,', content: ['Discover apps', 'E9 Pilot App'] },
+    { path: '/creator/programs', role: 'creator', heading: 'Programs', content: ['E9 Pilot App', 'E9 Pilot QA'] },
     { path: '/creator/programs/:slug', role: 'creator', heading: 'E9 Pilot App', content: ['Pilot Instagram bio', 'Sandbox-only recurring commission with historical rates.'] },
     { path: '/creator/links', role: 'creator', heading: 'Links', content: ['E9 Pilot App', 'Pilot Instagram bio'] },
-    { path: '/creator/referrals', role: 'creator', heading: 'Referrals', content: ['Referred customers', ':customer'] },
-    { path: '/creator/earnings', role: 'creator', heading: 'Earnings', content: ['Subscription commissions', 'Monthly statements', ':customer'] },
+    { path: '/creator/referrals', role: 'creator', heading: 'Customers', content: ['People who signed up through your links and codes.', ':customer-code'] },
+    { path: '/creator/earnings', role: 'creator', heading: 'Earnings', content: ['Commission history', 'Monthly statements', ':customer-code'] },
     { path: '/creator/settings', role: 'creator', heading: 'Settings', content: ['Social profiles', 'Profiles companies see when you promote their app.'] },
     { path: '/company', role: 'owner', heading: '', content: ['E9 Pilot QA', 'Your app, its program and its results.', 'E9 Pilot App'] },
     { path: '/company/app', role: 'owner', heading: 'App profile', content: ['Published (Demo)', 'Sandbox-only recurring commission with historical rates.'] },
@@ -229,7 +229,7 @@ describe('E9 connected pilot lifecycle and operational acceptance', () => {
     { path: '/admin/payouts', role: 'admin', heading: 'Payouts', content: ['Payout history', 'paid'] },
     { path: '/account', role: 'owner', heading: 'Account settings', content: ['Signed in as', 'Change password'] },
   ];
-  const resolveFixture = (text: string) => text.replaceAll(':referral', referral).replaceAll(':slug', slug).replaceAll(':app', app).replaceAll(':customer', 'Customer #' + referral.replaceAll('-', '').slice(0, 12).toUpperCase());
+  const resolveFixture = (text: string) => text.replaceAll(':referral', referral).replaceAll(':slug', slug).replaceAll(':app', app).replaceAll(':customer-code', '#' + referral.replaceAll('-', '').slice(0, 12).toUpperCase()).replaceAll(':customer', 'Customer #' + referral.replaceAll('-', '').slice(0, 12).toUpperCase());
   // Ignore RSC payloads: a string present only in a script is not rendered content.
   const renderedText = (html: string) => html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')

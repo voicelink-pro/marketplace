@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createCatalogHttpSession } from "./catalog-http-session";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
@@ -31,8 +32,10 @@ const draftSlug = `f06-draft-${randomUUID()}`;
 
 describe("F06 batched public catalog plans through the real Data API", () => {
   let organizationId: string | undefined;
+  let httpSession: Awaited<ReturnType<typeof createCatalogHttpSession>>;
 
   beforeAll(async () => {
+    if (base) httpSession = await createCatalogHttpSession();
     const org = await service.from("organizations").insert({ name: draftSlug }).select("id").single();
     if (org.error) throw org.error;
     organizationId = org.data.id;
@@ -46,6 +49,7 @@ describe("F06 batched public catalog plans through the real Data API", () => {
   });
 
   afterAll(async () => {
+    await httpSession?.dispose();
     if (organizationId) {
       const removed = await service.from("organizations").delete().eq("id", organizationId);
       if (removed.error) throw removed.error;
@@ -90,7 +94,7 @@ describe("F06 batched public catalog plans through the real Data API", () => {
     const app = page.items[0]!;
     const info = (await loadCatalogPlanInfo([app.slug])).get(app.slug);
     expect(info).toBeDefined();
-    const response = await fetch(`${base}/?${new URLSearchParams({ q: app.name })}`);
+    const response = await fetch(`${base}/creator/discover?${new URLSearchParams({ q: app.name })}`, { headers: { cookie: httpSession.cookie } });
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain(app.name);

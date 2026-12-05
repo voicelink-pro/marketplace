@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
 import { toMinorBigInt } from "@/lib/money";
 import type { Database } from "@/lib/supabase/database.types";
@@ -218,7 +219,7 @@ type RawReviewEventRow = {
   created_at: unknown;
 };
 
-export async function getCompanyWorkspaceApp(
+async function loadCompanyWorkspaceApp(
   organizationId: string,
   organizationName: string,
   appId?: string,
@@ -533,3 +534,6 @@ export async function getAppForAdminReview(appId: string): Promise<CompanyWorksp
   }
   return organization ? getCompanyWorkspaceApp(organization.id, organization.name, appId) : null;
 }
+
+/** Once per request: the panel shell and the page both read it. */
+export const getCompanyWorkspaceApp = cache(loadCompanyWorkspaceApp);

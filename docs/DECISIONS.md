@@ -274,7 +274,13 @@ Status: **Przyjęte** = obowiązuje; **Do potwierdzenia w etapie N** = kierunek 
 
 | 2026-10-26 | Zatwierdzona marka BoostLink (W-00), zakres frontend/UI/UX E1–E4 i podział pracy (T-74). |
 
+| 2026-10-26 | Brand board BoostLink: żółto-czarna paleta, znak „b”, logotyp małymi literami (zmiana T-54). |
+
 | 2026-10-26 | Etap 5 sandbox: tokeny kliknięć, API klienta, trwałe przypisanie, snapshoty i rzeczywiste statystyki; T-75…T-80. |
+
+| 2026-10-27 | Nazwa wyłącznie małymi literami: „boostlink” (zmiana W-00). |
+
+| 2026-10-27 | Ciemny motyw domyślnie w całej aplikacji z przełącznikiem jasny/ciemny (zmiana T-54). |
 
 | 2026-10-26 | Brand board BoostLink: żółto-czarna paleta, znak „b”, logotyp małymi literami (zmiana T-54). |
 

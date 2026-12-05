@@ -206,7 +206,7 @@ describe("F08 creator count and pages beyond the real Data API cap", () => {
     const overviewHtml = await overview.text();
     // The response contains the overview skeleton as well as the real metric.
     // Its Suspense result can be emitted in a separate completed HTML segment.
-    const metrics = [...overviewHtml.matchAll(/<dt[^>]*>Creators joined<\/dt>[\s\S]*?<\/dd>/g)].map((match) => match[0]);
+    const metrics = [...overviewHtml.matchAll(/<dt[^>]*>(?:<a\b[^>]*>)?Creators joined(?:<\/a>)?<\/dt>[\s\S]*?<\/dd>/g)].map((match) => match[0]);
     const metricValues = metrics.flatMap((metric) => {
       const values = [metric];
       for (const match of metric.matchAll(/<template id="([^"]+)"/g)) {

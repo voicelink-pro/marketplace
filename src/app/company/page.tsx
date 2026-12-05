@@ -1,9 +1,8 @@
 import { CircleAlert } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { MetricsRow } from "@/components/layout/metrics-row";
+import { type Metric, MetricsRow, MetricValue, MetricValueSkeleton } from "@/components/layout/metrics-row";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +12,12 @@ import {
   type Viewer,
   type ViewerOrganization,
 } from "@/modules/accounts/viewer";
+import {
+  ClicksValue,
+  CommissionThisMonthValue,
+  PayingCustomersValue,
+  settled,
+} from "@/modules/attribution/components/result-metrics";
 import { appReadiness } from "@/modules/company-app/components/app-readiness";
 import {
   AddAppCard,
@@ -25,7 +30,7 @@ import {
 } from "@/modules/company-app/components/company-overview";
 import { countCompanyCreators, getCompanyWorkspaceApp } from "@/modules/company-app/queries";
 
-export const metadata: Metadata = { title: "Company overview" };
+export const metadata: Metadata = { title: "Home" };
 
 type OrganizationPromise = Promise<ViewerOrganization>;
 
@@ -39,38 +44,42 @@ async function OrganizationName({ organization }: { organization: OrganizationPr
   return (await organization).name;
 }
 
-/** Its own query after the app's: streams into the metrics row without holding the rest back. */
-async function CreatorsJoinedCount({ appId }: { appId: string }) {
-  return countCompanyCreators(appId);
+/** Its own query after the app's. Creators live in the app tables, so this tile works in the local sandbox too. */
+async function CreatorsJoined({ appId }: { appId: string }) {
+  const creators = await settled(() => countCompanyCreators(appId));
+  return creators !== undefined ? (
+    <MetricValue value={creators} caption="In your program" />
+  ) : (
+    <MetricValue caption="Unavailable" />
+  );
 }
 
-function Metrics({ appId }: { appId: string | null }) {
-  return (
-    <MetricsRow
-      metrics={[
-        {
-          label: "Creators joined",
-          // Without an app nobody can have joined: a real zero, no query needed.
-          value: appId ? (
-            <Suspense fallback={<Skeleton className="inline-block h-[1em] w-8 align-top" />}>
-              <CreatorsJoinedCount appId={appId} />
-            </Suspense>
-          ) : (
-            0
-          ),
-          caption: appId ? (
-            <Link href="/company/creators" className="font-medium underline-offset-4 hover:text-foreground hover:underline">
-              View creators
-            </Link>
-          ) : (
-            "Once your app is listed"
-          ),
-        },
-        { label: "Paying customers" },
-        { label: "Commission this month" },
-      ]}
-    />
-  );
+/**
+ * Results row for the company's app; each tile loads its own figure. Without
+ * an app id (the overview is still loading) every tile is a skeleton.
+ */
+function Results({ appId }: { appId?: string }) {
+  const tile = (figure: (appId: string) => React.ReactNode) =>
+    appId ? <Suspense fallback={<MetricValueSkeleton />}>{figure(appId)}</Suspense> : <MetricValueSkeleton />;
+  const metrics: Metric[] = [
+    { label: "Creators joined", href: "/company/creators", value: tile((id) => <CreatorsJoined appId={id} />) },
+    {
+      label: "Clicks",
+      href: "/company/referrals",
+      value: tile((id) => <ClicksValue company appId={id} caption="All creators’ links" />),
+    },
+    {
+      label: "Paying customers",
+      href: "/company/referrals",
+      value: tile((id) => <PayingCustomersValue company appId={id} caption="Referred customers" />),
+    },
+    {
+      label: "Commission this month",
+      href: "/company/funding",
+      value: tile((id) => <CommissionThisMonthValue company appId={id} caption="Sandbox amounts" />),
+    },
+  ];
+  return <MetricsRow metrics={metrics} />;
 }
 
 /** Desktop: checklist in two thirds, the creator's view of the offer beside it. Phones: one column in this order. */
@@ -84,19 +93,13 @@ function OverviewGrid({ checklist, preview }: { checklist: React.ReactNode; prev
   );
 }
 
-/** Everything that depends on the app: status, checklist, preview and the creators count. */
+/** Everything that depends on the app: status, checklist, preview and results. */
 async function Overview({ organization }: { organization: OrganizationPromise }) {
   const { id, name } = await organization;
   const app = await getCompanyWorkspaceApp(id, name);
 
-  if (!app) {
-    return (
-      <>
-        <AddAppCard />
-        <Metrics appId={null} />
-      </>
-    );
-  }
+  // No app, no results: the card is the one next step.
+  if (!app) return <AddAppCard />;
 
   return (
     <>
@@ -109,7 +112,7 @@ async function Overview({ organization }: { organization: OrganizationPromise })
       ) : null}
       <StatusTimeline app={app} />
       <OverviewGrid checklist={<SetupChecklist checklist={appReadiness(app)} app={app} />} preview={<OfferPreview app={app} />} />
-      <Metrics appId={app.id} />
+      <Results appId={app.id} />
     </>
   );
 }
@@ -119,23 +122,17 @@ function OverviewSkeleton() {
     <>
       <StatusTimelineSkeleton />
       <OverviewGrid checklist={<SetupChecklistSkeleton />} preview={<OfferPreviewSkeleton />} />
-      <MetricsRow
-        metrics={[
-          { label: "Creators joined", value: <Skeleton className="inline-block h-[1em] w-8 align-top" />, caption: " " },
-          { label: "Paying customers" },
-          { label: "Commission this month" },
-        ]}
-      />
+      <Results />
     </>
   );
 }
 
 /**
  * The page itself awaits nothing: the viewer is started here and awaited only
- * inside <Suspense>, so navigating to the overview shows its frame at once and
+ * inside <Suspense>, so navigating to Home shows its frame at once and
  * the company name and app sections stream in.
  */
-export default function CompanyOverviewPage() {
+export default function CompanyHomePage() {
   const organization = requireViewer("/company").then(organizationOf);
 
   return (

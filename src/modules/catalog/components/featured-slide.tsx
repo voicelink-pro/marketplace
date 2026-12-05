@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { LinkPendingSpinner } from "@/components/ui/link-pending-icon";
 import { formatCommissionPercent } from "@/lib/money";
 import type { CardPlanInfo } from "../discover";
 import type { CatalogAppCard } from "../queries";
@@ -18,7 +19,7 @@ export function FeaturedSlide({ app, href, planInfo }: { app: CatalogAppCard; hr
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-muted md:aspect-auto md:min-h-80">
         {app.coverImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={app.coverImageUrl} alt="" className="absolute inset-0 size-full object-cover" />
+          <img src={app.coverImageUrl} alt="" className="absolute inset-0 size-full object-cover object-top" />
         ) : (
           <div className="absolute inset-0 grid place-items-center">
             <AppLogo app={app} className="size-20 rounded-[20px] text-3xl" />
@@ -57,7 +58,8 @@ export function FeaturedSlide({ app, href, planInfo }: { app: CatalogAppCard; hr
 
         <Button asChild size="lg" className="mt-auto self-start">
           <Link href={href}>
-            View offer<span className="sr-only"> for {app.name}</span>
+            View program<span className="sr-only"> for {app.name}</span>
+            <LinkPendingSpinner />
           </Link>
         </Button>
       </div>
