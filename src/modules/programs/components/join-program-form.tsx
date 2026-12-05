@@ -53,7 +53,7 @@ export function JoinProgramForm({
               I accept the{" "}
               <a
                 href="#program-terms"
-                className="font-medium underline underline-offset-4 hover:text-primary"
+                className="font-medium underline underline-offset-4 hover:text-primary-ink"
               >
                 {appName} program terms (Terms v{termsVersionNumber})
               </a>{" "}

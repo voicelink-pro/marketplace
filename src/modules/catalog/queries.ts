@@ -172,52 +172,70 @@ function mapCatalogRow(row: RawCatalogRow): CatalogAppCard {
   };
 }
 
+async function readCatalogPage(
+  page: number,
+  readRows: (page: number) => Promise<RawCatalogRow[]>,
+): Promise<{ rows: RawCatalogRow[]; page: number }> {
+  const rows = await readRows(page);
+  // The RPC carries total_count on each row. An empty later page says nothing
+  // about the filtered total; recover it from page 1 using the same filters.
+  if (rows.length === 0 && page > 1) {
+    return { rows: await readRows(1), page: 1 };
+  }
+  return { rows, page };
+}
+
 export async function listCatalogApps(
   filters: CatalogFilters,
   pageSize = CATALOG_PAGE_SIZE,
 ): Promise<CatalogPageResult> {
-  let rows: RawCatalogRow[];
+  let result: { rows: RawCatalogRow[]; page: number };
 
   if (isLocalPgliteSandboxEnabled()) {
-    rows = await runInAnonPgliteSandbox(async (tx) => {
-      const res = await tx.query<RawCatalogRow>(
-        `select * from public.list_catalog_apps($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          filters.q || null,
-          filters.category,
-          filters.platform,
-          filters.language,
-          filters.minCommissionBps,
-          filters.page,
-          pageSize,
-        ],
-      );
-      return res.rows;
-    });
+    result = await runInAnonPgliteSandbox((tx) =>
+      readCatalogPage(filters.page, async (page) => {
+        const res = await tx.query<RawCatalogRow>(
+          `select * from public.list_catalog_apps($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            filters.q || null,
+            filters.category,
+            filters.platform,
+            filters.language,
+            filters.minCommissionBps,
+            page,
+            pageSize,
+          ],
+        );
+        return res.rows;
+      }),
+    );
   } else {
     const supabase = await createPublicClient();
-    const { data, error } = await supabase.rpc("list_catalog_apps", {
-      p_search: filters.q || undefined,
-      p_category: filters.category ?? undefined,
-      p_platform: filters.platform ?? undefined,
-      p_language: filters.language ?? undefined,
-      p_min_commission_bps: filters.minCommissionBps ?? undefined,
-      p_page: filters.page,
-      p_page_size: pageSize,
+    result = await readCatalogPage(filters.page, async (page) => {
+      const { data, error } = await supabase.rpc("list_catalog_apps", {
+        p_search: filters.q || undefined,
+        p_category: filters.category ?? undefined,
+        p_platform: filters.platform ?? undefined,
+        p_language: filters.language ?? undefined,
+        p_min_commission_bps: filters.minCommissionBps ?? undefined,
+        p_page: page,
+        p_page_size: pageSize,
+      });
+      if (error) {
+        throw new Error(`Could not load catalog (${error.code ?? "unknown"})`);
+      }
+      return data ?? [];
     });
-    if (error) {
-      throw new Error(`Could not load catalog (${error.code ?? "unknown"})`);
-    }
-    rows = data ?? [];
   }
 
+  const { rows, page } = result;
   const totalCount = rows.length > 0 ? Number(rows[0]!.total_count) : 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   return {
     items: rows.map(mapCatalogRow),
     totalCount,
-    page: filters.page,
+    page,
     pageSize,
     totalPages,
   };
@@ -261,12 +279,93 @@ type RawPlanRateRow = {
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+function normalizeSlug(slug: string): string | null {
+  const normalized = slug.trim().toLowerCase();
+  return normalized.length <= 60 && SLUG_RE.test(normalized) ? normalized : null;
+}
+
+function mapPlanRate(plan: RawPlanRateRow): PublishedPlanRate {
+  return {
+    id: plan.id,
+    planName: plan.plan_name,
+    billingInterval: plan.billing_interval,
+    priceMinor: toMinorBigInt(plan.price_minor),
+    currency: plan.currency,
+    commissionBps: Number(plan.commission_bps),
+    sortOrder: Number(plan.sort_order),
+  };
+}
+
+// Keep IN URLs bounded. At the current 20-plan limit a batch has at most 800
+// rows; pagination also protects against truncation if that limit changes.
+const PLAN_SLUG_BATCH_SIZE = 40;
+const PLAN_ROW_PAGE_SIZE = 1000;
+type RawCatalogPlanRow = RawPlanRateRow & { app_slug: string };
+
+/** Published plans only, grouped by slug, without fetching full app profiles. */
+export async function listPublishedPlanRates(
+  slugs: readonly string[],
+): Promise<Map<string, PublishedPlanRate[]>> {
+  const unique = [...new Set(slugs.map(normalizeSlug).filter((slug) => slug !== null))];
+  const result = new Map<string, PublishedPlanRate[]>();
+  if (unique.length === 0) return result;
+
+  const batches = Array.from(
+    { length: Math.ceil(unique.length / PLAN_SLUG_BATCH_SIZE) },
+    (_, index) => unique.slice(index * PLAN_SLUG_BATCH_SIZE, (index + 1) * PLAN_SLUG_BATCH_SIZE),
+  );
+  let rows: RawCatalogPlanRow[];
+  if (isLocalPgliteSandboxEnabled()) {
+    rows = await runInAnonPgliteSandbox(async (tx) => {
+      const res = await tx.query<RawCatalogPlanRow>(
+        `select app_slug, id, plan_name, billing_interval, price_minor, currency, commission_bps, sort_order
+         from public.catalog_plan_rates
+         where app_slug = any($1::text[])
+         order by app_slug, sort_order, plan_name, id`,
+        [unique],
+      );
+      return res.rows;
+    });
+  } else {
+    const supabase = await createPublicClient();
+    const loaded = await Promise.all(batches.map(async (batch) => {
+      const plans: RawCatalogPlanRow[] = [];
+      let offset = 0;
+      for (;;) {
+        const { data, error, count } = await supabase
+          .from("catalog_plan_rates")
+          .select(
+            "app_slug, id, plan_name, billing_interval, price_minor, currency, commission_bps, sort_order",
+            { count: "exact" },
+          )
+          .in("app_slug", batch)
+          .order("app_slug")
+          .order("sort_order")
+          .order("plan_name")
+          .order("id")
+          .range(offset, offset + PLAN_ROW_PAGE_SIZE - 1);
+        if (error) throw new Error(`Could not load catalog plans (${error.code ?? "unknown"})`);
+        plans.push(...(data ?? []));
+        offset += data?.length ?? 0;
+        if (!data?.length || (count !== null ? offset >= count : data.length < PLAN_ROW_PAGE_SIZE)) break;
+      }
+      return plans;
+    }));
+    rows = loaded.flat();
+  }
+
+  for (const row of rows) {
+    const plans = result.get(row.app_slug) ?? [];
+    plans.push(mapPlanRate(row));
+    result.set(row.app_slug, plans);
+  }
+  return result;
+}
+
 export const getPublishedAppBySlug = cache(
   async (slug: string): Promise<PublishedAppDetail | null> => {
-  const normalizedSlug = slug.trim().toLowerCase();
-  if (!normalizedSlug || normalizedSlug.length > 60 || !SLUG_RE.test(normalizedSlug)) {
-    return null;
-  }
+  const normalizedSlug = normalizeSlug(slug);
+  if (!normalizedSlug) return null;
 
   let listing: RawListingDetailRow | null = null;
   let planRows: RawPlanRateRow[] = [];
@@ -342,15 +441,7 @@ export const getPublishedAppBySlug = cache(
       listing.published_at instanceof Date
         ? listing.published_at.toISOString()
         : String(listing.published_at),
-    plans: planRows.map((plan) => ({
-      id: plan.id,
-      planName: plan.plan_name,
-      billingInterval: plan.billing_interval,
-      priceMinor: toMinorBigInt(plan.price_minor),
-      currency: plan.currency,
-      commissionBps: Number(plan.commission_bps),
-      sortOrder: Number(plan.sort_order),
-    })),
+    plans: planRows.map(mapPlanRate),
   };
   },
 );

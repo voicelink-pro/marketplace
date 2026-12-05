@@ -1,4 +1,4 @@
-# BoostLink — zakres prac frontend / UI / UX, etapy 1–4
+# boostlink — zakres prac frontend / UI / UX, etapy 1–4
 
 Uzgodniony podział pracy: 26.10.2026. Odbiorca: osoba rozwijająca frontend.
 
@@ -12,7 +12,7 @@ Przed pracą przeczytaj `AGENTS.md`, `MARKETPLACE_BRIEF_I_PROMPTY.md`, bieżące
 
 ## Marka i kierunek wizualny
 
-- Nazwa: **BoostLink**, dokładnie z taką pisownią. Źródło nazwy: `src/config/site.ts`; nagłówki i metadane korzystają ze wspólnej konfiguracji.
+- Nazwa: **boostlink**, zawsze małymi literami (także na początku zdania i w metadanych; zmiana 27.10.2026). Źródło nazwy: `src/config/site.ts`; nagłówki i metadane korzystają ze wspólnej konfiguracji.
 - Interfejs pozostaje po angielsku. Dokumentacja współpracy może być po polsku. Nie wdrażaj teraz nowego systemu tłumaczeń.
 - Zachowaj kierunek T-54: jasne neutralne tło, czytelne karty, Instrument Sans, jeden spójny akcent, komponenty shadcn/ui. Dopracuj hierarchię i rytm odstępów, zamiast tworzyć osobny styl dla każdego panelu.
 - Możesz dopracować znak marki i favicon w osobnym, małym PR. Obecny znak `%` jest prowizoryczny. Nie wymaga to przebudowy całego interfejsu ani zewnętrznych płatnych zasobów.
@@ -81,11 +81,11 @@ Ekrany: `/creator`, `/creator/programs`, `/creator/programs/[slug]`, `/creator/l
 
 Odbiór: nowy twórca dołącza do programu i otrzymuje swój link/kod; kolejne kliknięcie nie dubluje członkostwa. Nazwany link jest widoczny i kopiowalny na telefonie. Nie pokazujemy cudzych prywatnych linków.
 
-## Moduły przyszłych etapów
+## Moduły E5–E9 — aktualizacja 27.10.2026
 
-`/creator/referrals`, `/company/referrals`, `/creator/earnings`, `/creator/payouts`, `/company/integrations`, `/company/funding` i przyszłe moduły administratora można objąć wspólną stylistyką pustych stanów. Nie buduj tam jeszcze dashboardów, płatności, metryk ani formularzy konfiguracji bez kontraktu backendu. Rozróżniaj „jeszcze brak danych” i „funkcja jeszcze niedostępna”.
+Backend E5–E9 został zbudowany po ustaleniu tego pierwotnego zakresu. Referrals, Earnings, Integrations, Funding, Payouts, administracja, Support i Notifications mają już rzeczywiste zapytania i operacje sandbox. Nie zastępuj ich dawnymi pustymi modułami ani fikcyjnymi danymi.
 
-Zanim backend rozpocznie prace nad stronami E5, uzgodnij z Karolem ich właściciela. Rozwój nowych ekranów E5 będzie osobnym zadaniem po ustaleniu kontraktu.
+Pierwotny pakiet Rocha pozostaje E1–E4, lecz spójność docelowego produktu wymaga również wystylizowania nowych ekranów. Zachowaj kontrakty opisane w [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md). Pierwsze połączenie kodu wykonujemy po udostępnieniu stabilnego motywu/wspólnych komponentów — nie czekamy na ukończenie całego UI. Końcowy odbiór na połączonym froncie opisuje [PILOT_CHECKLIST.md](PILOT_CHECKLIST.md).
 
 ## Kontrakty i ograniczenia techniczne
 
@@ -116,4 +116,4 @@ Każdy pakiet może mieć kilka małych PR. Twórz gałęzie od aktualnego `main
 
 ## Prompt startowy do przekazania koledze
 
-> Pracujesz nad frontendem i UI/UX platformy BoostLink. Przeczytaj AGENTS.md, brief, status, decyzje oraz docs/FRONTEND_SCOPE_STAGES_1_4.md. Dopracuj istniejące etapy 1–4, zaczynając od pakietu 1. Backend rozwija równolegle Karol z Codexem. Zachowaj kontrakty Server Actions, zapytań i uprawnień. Przed zmianą plików wspólnych uzgodnij ich zakres. Przygotuj mały PR z weryfikacją desktop/mobile i listą rzeczywistych testów. Nie implementuj kolejnych etapów ani fikcyjnych danych.
+> Pracujesz nad frontendem i UI/UX platformy boostlink. Przeczytaj AGENTS.md, brief, status, decyzje oraz docs/FRONTEND_SCOPE_STAGES_1_4.md. Dopracuj istniejące etapy 1–4, zaczynając od pakietu 1. Backend rozwija równolegle Karol z Codexem. Zachowaj kontrakty Server Actions, zapytań i uprawnień. Przed zmianą plików wspólnych uzgodnij ich zakres. Przygotuj mały PR z weryfikacją desktop/mobile i listą rzeczywistych testów. Nie implementuj kolejnych etapów ani fikcyjnych danych.

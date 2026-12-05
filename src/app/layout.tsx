@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import localFont from "next/font/local";
+import { NavigationProgress } from "@/components/layout/navigation-progress";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
-const instrumentSans = localFont({
+const plusJakartaSans = localFont({
   variable: "--font-sans",
-  src: "./fonts/instrument-sans.ttf",
-  weight: "400 700",
+  src: "./fonts/plus-jakarta-sans.ttf",
+  weight: "200 800",
   display: "swap",
 });
 
@@ -20,9 +21,12 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${instrumentSans.variable} h-full antialiased`}>
+    // Dark only: the class keeps the existing `dark:` utilities working; globals.css sets `color-scheme: dark`.
+    <html lang="en" className={`dark ${plusJakartaSans.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
-        <TooltipProvider><Suspense fallback={<p className="p-6 text-sm text-muted-foreground">Loading…</p>}>{children}</Suspense></TooltipProvider>
+        <NavigationProgress>
+          <TooltipProvider><Suspense fallback={<p className="p-6 text-sm text-muted-foreground">Loading…</p>}>{children}</Suspense></TooltipProvider>
+        </NavigationProgress>
         <Toaster position="top-center" />
       </body>
     </html>

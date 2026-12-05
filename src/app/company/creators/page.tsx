@@ -1,9 +1,11 @@
 import { ExternalLink, Users } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyModule } from "@/components/states/empty-module";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -15,21 +17,25 @@ import {
 import { SOCIAL_PLATFORM_LABELS } from "@/modules/accounts/social";
 import { primaryOrganization, requireViewer } from "@/modules/accounts/viewer";
 import {
-  getCompanyWorkspaceApp,
+  getCompanyAppId,
   listCompanyCreators,
 } from "@/modules/company-app/queries";
+import { buildCompanyCreatorsHref, parseCompanyCreatorsPage } from "@/modules/company-app/creators-pagination";
 
 export const metadata: Metadata = { title: "Creators" };
 
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
-export default async function CompanyCreatorsPage() {
+export default async function CompanyCreatorsPage({ searchParams }: PageProps<"/company/creators">) {
+  const page = parseCompanyCreatorsPage((await searchParams).page);
   const viewer = await requireViewer("/company/creators");
   const organization = primaryOrganization(viewer);
   if (!organization) redirect("/onboarding/company");
 
-  const app = await getCompanyWorkspaceApp(organization.id, organization.name);
-  const creators = app ? await listCompanyCreators(app.id) : [];
+  const appId = await getCompanyAppId(organization.id);
+  const result = appId ? await listCompanyCreators(appId, page) : null;
+  if (result && result.page !== page) redirect(buildCompanyCreatorsHref(result.page));
+  const creators = result?.items ?? [];
 
   return (
     <>
@@ -45,7 +51,7 @@ export default async function CompanyCreatorsPage() {
           description="Creators join your program on their own once your app is published in the marketplace. They appear here immediately with their social profiles and referral code."
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -95,6 +101,17 @@ export default async function CompanyCreatorsPage() {
           </Table>
         </div>
       )}
+      {result ? (
+        <nav aria-label="Creators pagination" className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <p className="text-sm text-muted-foreground">
+            {result.totalCount === 0 ? 0 : (result.page - 1) * result.pageSize + 1}–{Math.min(result.page * result.pageSize, result.totalCount)} of {result.totalCount} creators · Page {result.page} of {result.totalPages}
+          </p>
+          <div className="flex gap-2">
+            {result.page > 1 ? <Button asChild variant="outline"><Link href={buildCompanyCreatorsHref(result.page - 1)} prefetch={false}>Previous</Link></Button> : <Button variant="outline" disabled>Previous</Button>}
+            {result.page < result.totalPages ? <Button asChild variant="outline"><Link href={buildCompanyCreatorsHref(result.page + 1)} prefetch={false}>Next</Link></Button> : <Button variant="outline" disabled>Next</Button>}
+          </div>
+        </nav>
+      ) : null}
     </>
   );
 }

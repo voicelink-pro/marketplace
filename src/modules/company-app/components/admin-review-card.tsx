@@ -21,7 +21,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -52,6 +51,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
   useSuccessToast(approveState);
   useSuccessToast(rejectState);
 
+  const reviewing = app.status === "submitted";
   const activePlans = app.plans.filter((p) => p.isActive);
   const checklist = checkAppSubmissionReadiness({
     name: app.name,
@@ -70,10 +70,10 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
   });
 
   return (
-    <Card className={app.status === "submitted" ? "border-primary/40" : undefined}>
-      <CardHeader className="gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
+    <Card className={reviewing ? "ring-2 ring-primary" : undefined}>
+      <CardHeader className="min-w-0 gap-2">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             {app.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -86,9 +86,9 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                 {app.name.slice(0, 1).toUpperCase()}
               </span>
             )}
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-lg">{app.name}</CardTitle>
+                <CardTitle className="min-w-0 break-words text-lg">{app.name}</CardTitle>
                 <Badge
                   variant={
                     app.status === "submitted"
@@ -110,7 +110,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                 </Badge>
                 <Badge variant="outline">Demo sandbox</Badge>
               </div>
-              <CardDescription>
+              <CardDescription className="break-words">
                 {app.organizationName} · Slug: <code>/apps/{app.slug}</code>
               </CardDescription>
             </div>
@@ -129,9 +129,10 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
         </div>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-5 border-t pt-4">
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="flex flex-col gap-2 text-sm">
+      <ReviewBody collapsed={!reviewing}>
+      <CardContent className="flex min-w-0 flex-col gap-5 border-t pt-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Tagline & description</span>
             <p className="font-medium">{app.tagline || "—"}</p>
             <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
@@ -157,7 +158,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
           </div>
 
           {/* Admin review checklist */}
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <span className="text-xs font-medium text-muted-foreground">Review checklist</span>
             <div className="grid gap-1.5">
               {checklist.items.map((item) => (
@@ -165,9 +166,9 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                   key={item.id}
                   className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs"
                 >
-                  <span className="truncate">{item.label}</span>
+                  <span className="min-w-0 flex-1">{item.label}</span>
                   {item.complete ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
+                    <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-ink">
                       <Check aria-hidden className="size-3.5" />
                       OK
                     </span>
@@ -202,7 +203,30 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
 
         {/* Plans & Commission Rates */}
         {activePlans.length > 0 ? (
-          <div className="overflow-hidden rounded-lg border">
+          <>
+          {/* Phones: one tile per plan, including the billing ID the reviewer checks. */}
+          <ul className="flex flex-col gap-2 sm:hidden">
+            {activePlans.map((plan) => (
+              <li key={plan.id} className="flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-semibold">{plan.name}</span>
+                  <span className="tabular shrink-0 font-semibold text-primary-ink">
+                    {formatCommissionPercent(plan.commissionBps)} recurring
+                  </span>
+                </div>
+                <span className="tabular">
+                  {formatMinorCurrency(plan.priceMinor, plan.currency)}{" "}
+                  <span className="text-xs text-muted-foreground">
+                    {BILLING_INTERVAL_SUFFIX[plan.billingInterval]}
+                  </span>
+                </span>
+                <code className="self-start rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all">
+                  {plan.externalPlanKey}
+                </code>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-hidden rounded-lg border sm:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -231,7 +255,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                         {BILLING_INTERVAL_SUFFIX[plan.billingInterval]}
                       </span>
                     </TableCell>
-                    <TableCell className="tabular text-right font-semibold text-primary">
+                    <TableCell className="tabular text-right font-semibold text-primary-ink">
                       {formatCommissionPercent(plan.commissionBps)} recurring
                     </TableCell>
                   </TableRow>
@@ -239,6 +263,7 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
               </TableBody>
             </Table>
           </div>
+          </>
         ) : null}
 
         <div className="rounded-lg border bg-muted/20 p-3 text-xs">
@@ -248,7 +273,8 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
           <span className="text-muted-foreground">{app.termsText || "—"}</span>
         </div>
 
-        {/* Decision Controls */}
+        {/* Decision Controls — only while a decision is possible; the server enforces this too. */}
+        {reviewing ? (
         <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
           <form action={approveAction} className="flex flex-col justify-between gap-3 rounded-lg border p-3.5">
             <input type="hidden" name="appId" value={app.id} />
@@ -286,12 +312,15 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
                 <FieldLabel htmlFor={`reject-reason-${app.id}`}>
                   Send back for changes (reason required)
                 </FieldLabel>
-                <Input
+                <textarea
                   id={`reject-reason-${app.id}`}
                   name="reason"
                   required
+                  rows={3}
                   placeholder="Explain what the company needs to clarify or fix…"
                   defaultValue={valueFor(rejectState, "reason") ?? app.rejectionReason ?? ""}
+                  aria-invalid={Boolean(rejectState.status === "error" && rejectState.fieldErrors?.reason)}
+                  className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
                 />
                 <FieldErrors state={rejectState} field="reason" />
               </Field>
@@ -307,7 +336,27 @@ export function AdminReviewCard({ app }: { app: CompanyWorkspaceApp }) {
             </FieldGroup>
           </form>
         </div>
+        ) : (
+          <p className="border-t pt-4 text-xs text-muted-foreground">
+            Approve and send-back decisions open when the company submits this listing for review.
+          </p>
+        )}
       </CardContent>
+      </ReviewBody>
     </Card>
+  );
+}
+
+/** Listings that need no decision stay collapsed, so the review queue stays short. */
+function ReviewBody({ collapsed, children }: { collapsed: boolean; children: React.ReactNode }) {
+  if (!collapsed) return children;
+  return (
+    <details className="group/details border-t">
+      <summary className="cursor-pointer list-none px-(--card-spacing) py-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        <span className="group-open/details:hidden">Show listing details</span>
+        <span className="hidden group-open/details:inline">Hide listing details</span>
+      </summary>
+      {children}
+    </details>
   );
 }

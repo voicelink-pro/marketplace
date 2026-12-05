@@ -1,9 +1,18 @@
 import "server-only";
+import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
 import { toMinorBigInt } from "@/lib/money";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
-import type { SocialPlatform } from "@/modules/accounts/social";
+import { uuidSchema } from "@/modules/accounts/schemas";
+import { requireViewer } from "@/modules/accounts/viewer";
+import {
+  ADMIN_REVIEW_PAGE_SIZE,
+  DEFAULT_ADMIN_REVIEW_FILTERS,
+  parseAdminReviewFilters,
+  type AdminReviewFilters,
+} from "./admin-review";
 import {
   APP_CATEGORIES,
   APP_PLATFORMS,
@@ -86,15 +95,8 @@ export type CompanyWorkspaceApp = {
   reviewEvents: ReviewEventView[];
 };
 
-export type CompanyCreatorRow = {
-  membershipId: string;
-  creatorId: string;
-  displayName: string;
-  referralCode: string;
-  acceptedTermsVersionNumber: number;
-  joinedAt: string;
-  socialLinks: { id: string; platform: SocialPlatform; url: string }[];
-};
+export { countCompanyCreators, getCompanyAppId, listCompanyCreators } from "./creator-queries";
+export type { CompanyCreatorRow, CompanyCreatorsPageResult } from "./creator-queries";
 
 function parseStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -217,9 +219,10 @@ type RawReviewEventRow = {
   created_at: unknown;
 };
 
-export async function getCompanyWorkspaceApp(
+async function loadCompanyWorkspaceApp(
   organizationId: string,
   organizationName: string,
+  appId?: string,
 ): Promise<CompanyWorkspaceApp | null> {
   let appRow: RawAppRow | null = null;
   let planRows: RawPlanRow[] = [];
@@ -240,10 +243,10 @@ export async function getCompanyWorkspaceApp(
                 terms_text, attribution_window_days, status, review_revision, publish_environment,
                 submitted_at, reviewed_at, rejection_reason, published_at, created_at
          from public.apps
-         where organization_id = $1
+         where organization_id = $1 and ($2::uuid is null or id = $2)
          order by created_at
          limit 1`,
-        [organizationId],
+        [organizationId, appId ?? null],
       );
       const found = appRes.rows[0] ?? null;
       if (!found) {
@@ -305,15 +308,16 @@ export async function getCompanyWorkspaceApp(
     publishedReleaseNumber = res.publishedReleaseNumber;
   } else {
     const supabase = await createClient();
-    const { data: found, error: appErr } = await supabase
+    let appQuery = supabase
       .from("apps")
       .select(
         "id, organization_id, slug, name, tagline, description, categories, platforms, languages, website_url, ios_store_url, android_store_url, logo_url, cover_image_url, screenshots, video_url, terms_text, attribution_window_days, status, review_revision, publish_environment, submitted_at, reviewed_at, rejection_reason, published_at, created_at",
       )
       .eq("organization_id", organizationId)
       .order("created_at")
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+    if (appId) appQuery = appQuery.eq("id", appId);
+    const { data: found, error: appErr } = await appQuery.maybeSingle();
 
     if (appErr) throw new Error(`Could not load app (${appErr.code})`);
     if (!found) return null;
@@ -426,156 +430,110 @@ export async function getCompanyWorkspaceApp(
   };
 }
 
-/** Lists creators who have joined the company's app program. */
-export async function listCompanyCreators(appId: string): Promise<CompanyCreatorRow[]> {
-  if (isLocalPgliteSandboxEnabled()) {
-    const userId = await getSandboxSessionUserId();
-    if (!userId) return [];
+export type AdminReviewSummary = {
+  id: string;
+  organizationName: string;
+  name: string;
+  slug: string;
+  status: AppStatus;
+  submittedAt: string | null;
+  createdAt: string;
+};
 
-    return runInAuthenticatedPgliteSandbox(userId, async (tx) => {
-      const mRes = await tx.query<{
-        id: string;
-        creator_id: string;
-        referral_code: string;
-        joined_at: string | Date;
-        version_number: number;
-        display_name: string;
-      }>(
-        `select m.id, m.creator_id, m.referral_code, m.joined_at,
-                tv.version_number,
-                p.display_name
-         from public.creator_program_memberships m
-         join public.app_terms_versions tv on tv.id = m.accepted_terms_version_id
-         join public.profiles p on p.id = m.creator_id
-         where m.app_id = $1
-         order by m.joined_at desc`,
-        [appId],
-      );
-      if (mRes.rows.length === 0) return [];
+export type AdminReviewPageResult = {
+  items: AdminReviewSummary[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
 
-      const creatorIds = mRes.rows.map((r) => r.creator_id);
-      const linksRes = await tx.query<{
-        id: string;
-        creator_id: string;
-        platform: SocialPlatform;
-        url: string;
-      }>(
-        `select id, creator_id, platform, url
-         from public.creator_social_links
-         where creator_id = any($1::uuid[])
-         order by created_at`,
-        [creatorIds],
-      );
-
-      const linksByCreator = new Map<
-        string,
-        { id: string; platform: SocialPlatform; url: string }[]
-      >();
-      for (const link of linksRes.rows) {
-        const list = linksByCreator.get(link.creator_id) ?? [];
-        list.push({ id: link.id, platform: link.platform, url: link.url });
-        linksByCreator.set(link.creator_id, list);
-      }
-
-      return mRes.rows.map((row) => ({
-        membershipId: row.id,
-        creatorId: row.creator_id,
-        displayName: row.display_name,
-        referralCode: row.referral_code,
-        acceptedTermsVersionNumber: Number(row.version_number),
-        joinedAt:
-          row.joined_at instanceof Date ? row.joined_at.toISOString() : String(row.joined_at),
-        socialLinks: linksByCreator.get(row.creator_id) ?? [],
-      }));
-    });
-  }
-
-  const supabase = await createClient();
-  const { data: memberships, error } = await supabase
-    .from("creator_program_memberships")
-    .select("id, creator_id, accepted_terms_version_id, referral_code, joined_at")
-    .eq("app_id", appId)
-    .order("joined_at", { ascending: false });
-
-  if (error) throw new Error(`Could not load creators (${error.code})`);
-  if (!memberships || memberships.length === 0) return [];
-
-  const creatorIds = memberships.map((m) => m.creator_id);
-  const termsIds = memberships.map((m) => m.accepted_terms_version_id);
-
-  const [profilesRes, termsRes, linksRes] = await Promise.all([
-    supabase.from("profiles").select("id, display_name").in("id", creatorIds),
-    supabase.from("app_terms_versions").select("id, version_number").in("id", termsIds),
-    supabase
-      .from("creator_social_links")
-      .select("id, creator_id, platform, url")
-      .in("creator_id", creatorIds)
-      .order("created_at"),
-  ]);
-
-  const failed = [profilesRes, termsRes, linksRes].find((result) => result.error);
-  if (failed?.error) throw new Error(`Could not load creator details (${failed.error.code})`);
-
-  const nameById = new Map((profilesRes.data ?? []).map((p) => [p.id, p.display_name]));
-  const versionById = new Map((termsRes.data ?? []).map((t) => [t.id, t.version_number]));
-  const linksByCreator = new Map<
-    string,
-    { id: string; platform: SocialPlatform; url: string }[]
-  >();
-  for (const link of linksRes.data ?? []) {
-    const list = linksByCreator.get(link.creator_id) ?? [];
-    list.push({ id: link.id, platform: link.platform, url: link.url });
-    linksByCreator.set(link.creator_id, list);
-  }
-
-  return memberships.map((m) => ({
-    membershipId: m.id,
-    creatorId: m.creator_id,
-    displayName: nameById.get(m.creator_id) ?? "Creator",
-    referralCode: m.referral_code,
-    acceptedTermsVersionNumber: Number(versionById.get(m.accepted_terms_version_id) ?? 1),
-    joinedAt: m.joined_at,
-    socialLinks: linksByCreator.get(m.creator_id) ?? [],
-  }));
+async function requireReviewAdmin() {
+  const viewer = await requireViewer("/admin");
+  if (!viewer.isAdmin) notFound();
+  return viewer;
 }
 
-/** Admin-only: lists all company apps for the Applications review queue. */
-export async function listAppsForAdminReview(): Promise<CompanyWorkspaceApp[]> {
-  let orgMap = new Map<string, string>();
+/** Admin-only: one page of summaries, with filtering and ordering in Postgres. */
+export async function listAppsForAdminReview(
+  requested: AdminReviewFilters = DEFAULT_ADMIN_REVIEW_FILTERS,
+): Promise<AdminReviewPageResult> {
+  const viewer = await requireReviewAdmin();
+  const filters = parseAdminReviewFilters({ status: requested.status, page: String(requested.page) });
+  let page = filters.page;
+  let totalCount: number;
+  let items: AdminReviewSummary[];
 
   if (isLocalPgliteSandboxEnabled()) {
-    const userId = await getSandboxSessionUserId();
-    if (!userId) return [];
-
-    const orgRows = await runInAuthenticatedPgliteSandbox(userId, async (tx) => {
-      const res = await tx.query<{ id: string; name: string }>(
-        `select id, name from public.organizations order by created_at desc`,
+    const result = await runInAuthenticatedPgliteSandbox(viewer.userId, async (tx) => {
+      const count = await tx.query<{ count: string | number }>(
+        `select count(*) as count from public.apps where status = $1::public.app_status`, [filters.status],
       );
-      return res.rows;
+      const total = Number(count.rows[0]!.count);
+      if ((page - 1) * ADMIN_REVIEW_PAGE_SIZE >= total) page = 1;
+      const order = filters.status === "draft" ? "a.created_at desc" :
+        filters.status === "submitted" ? "a.submitted_at asc nulls last" : "a.submitted_at desc nulls last";
+      const rows = await tx.query<AdminReviewSummary>(
+        `select a.id, o.name as "organizationName", a.name, a.slug, a.status,
+                a.submitted_at as "submittedAt", a.created_at as "createdAt"
+         from public.apps a join public.organizations o on o.id = a.organization_id
+         where a.status = $1::public.app_status
+         order by ${order}, a.id
+         limit $2 offset $3`,
+        [filters.status, ADMIN_REVIEW_PAGE_SIZE, (page - 1) * ADMIN_REVIEW_PAGE_SIZE],
+      );
+      return { total, rows: rows.rows };
     });
-    orgMap = new Map(orgRows.map((o) => [o.id, o.name]));
+    totalCount = result.total;
+    items = result.rows.map((row) => ({
+      ...row, submittedAt: toIsoOrNull(row.submittedAt), createdAt: toIsoOrNull(row.createdAt) ?? "",
+    }));
   } else {
     const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("organizations")
-      .select("id, name")
-      .order("created_at", { ascending: false });
-    if (error) throw new Error(`Could not load organizations (${error.code})`);
-    orgMap = new Map((data ?? []).map((o) => [o.id, o.name]));
+    const readPage = (number: number) => {
+      const query = supabase.from("apps")
+        .select("id, name, slug, status, submitted_at, created_at, organizations!inner(name)", { count: "exact" })
+        .eq("status", filters.status);
+      const ordered = filters.status === "draft" ? query.order("created_at", { ascending: false }) :
+        query.order("submitted_at", { ascending: filters.status === "submitted", nullsFirst: false });
+      return ordered.order("id").range((number - 1) * ADMIN_REVIEW_PAGE_SIZE, number * ADMIN_REVIEW_PAGE_SIZE - 1);
+    };
+    let result = await readPage(page);
+    if (page > 1 && (result.error?.code === "PGRST103" || (!result.error && !result.data?.length))) {
+      page = 1;
+      result = await readPage(page);
+    }
+    if (result.error) throw new Error(`Could not load review queue (${result.error.code})`);
+    if (result.count === null) throw new Error("Could not count review queue");
+    totalCount = result.count;
+    items = (result.data ?? []).map((row) => ({
+      id: row.id, name: row.name, slug: row.slug, status: row.status,
+      organizationName: row.organizations.name, submittedAt: row.submitted_at, createdAt: row.created_at,
+    }));
   }
-
-  const apps: CompanyWorkspaceApp[] = [];
-  for (const [orgId, orgName] of orgMap.entries()) {
-    const app = await getCompanyWorkspaceApp(orgId, orgName);
-    if (app) apps.push(app);
-  }
-
-  // Sort: 'submitted' first, then 'rejected', then 'draft', then 'published'.
-  const priority: Record<AppStatus, number> = {
-    submitted: 0,
-    rejected: 1,
-    draft: 2,
-    published: 3,
-  };
-  return apps.sort((a, b) => priority[a.status] - priority[b.status]);
+  return { items, totalCount, page, pageSize: ADMIN_REVIEW_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(totalCount / ADMIN_REVIEW_PAGE_SIZE)) };
 }
+
+/** Full review data is loaded only for the selected app, after the admin gate. */
+export async function getAppForAdminReview(appId: string): Promise<CompanyWorkspaceApp | null> {
+  const viewer = await requireReviewAdmin();
+  if (!uuidSchema.safeParse(appId).success) return null;
+  let organization: { id: string; name: string } | null;
+  if (isLocalPgliteSandboxEnabled()) {
+    organization = await runInAuthenticatedPgliteSandbox(viewer.userId, async (tx) => {
+      const result = await tx.query<{ id: string; name: string }>(
+        `select o.id, o.name from public.apps a join public.organizations o on o.id = a.organization_id where a.id = $1`, [appId],
+      );
+      return result.rows[0] ?? null;
+    });
+  } else {
+    const supabase = await createClient();
+    const result = await supabase.from("apps").select("organization_id, organizations!inner(name)").eq("id", appId).maybeSingle();
+    if (result.error) throw new Error(`Could not load review application (${result.error.code})`);
+    organization = result.data ? { id: result.data.organization_id, name: result.data.organizations.name } : null;
+  }
+  return organization ? getCompanyWorkspaceApp(organization.id, organization.name, appId) : null;
+}
+
+/** Once per request: the panel shell and the page both read it. */
+export const getCompanyWorkspaceApp = cache(loadCompanyWorkspaceApp);

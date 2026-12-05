@@ -1,0 +1,363 @@
+{
+  "date": "2026-10-28",
+  "commit": "719fb88",
+  "checks": [
+    [
+      "Unit + DB",
+      "pass",
+      "220 / 220, 24 pliki"
+    ],
+    [
+      "Lint / typy / build",
+      "pass",
+      "0 błędów, 3 ostrzeżenia hooków"
+    ],
+    [
+      "Oryginalny pilot",
+      "fail",
+      "52 / 53; stara nazwa marki w SSR"
+    ],
+    [
+      "Diagnostyczny pilot",
+      "pass",
+      "11 / 11; tylko kopia z aktualną marką"
+    ],
+    [
+      "Advisors / typy DB",
+      "pass",
+      "Brak zgłoszeń; typy identyczne"
+    ],
+    [
+      "Recovery lokalne",
+      "pass",
+      "Niepuste fixtures, osobna baza, RLS"
+    ],
+    [
+      "Zależności produkcyjne",
+      "fail (low)",
+      "deepmerge przez shadcn; 0 high/critical"
+    ],
+    [
+      "Produkcja / pełny pilot",
+      "blocked",
+      "Operator, hosting i pełny odbiór UI"
+    ]
+  ],
+  "stages": [
+    [
+      "E1",
+      "częściowy",
+      "Auth/RLS pass; cel po e-mailu ginie"
+    ],
+    [
+      "E2",
+      "częściowy",
+      "Filtry/profile działają; paginacja i W-01"
+    ],
+    [
+      "E3",
+      "lokalne testy pass",
+      "Kolejka admina wymaga skalowania"
+    ],
+    [
+      "E4",
+      "częściowy",
+      "Linki/join działają; stare stawki w UI"
+    ],
+    [
+      "E5",
+      "backend pass",
+      "Overview bez metryk"
+    ],
+    [
+      "E6",
+      "częściowy",
+      "Fixtures pass; RevenueCat blocked"
+    ],
+    [
+      "E7",
+      "backend pass",
+      "Księga/close/refundy pass; KPI do spięcia"
+    ],
+    [
+      "E8",
+      "sandbox pass",
+      "Realny operator/live blocked"
+    ],
+    [
+      "E9",
+      "fail / blocked",
+      "Test marki, martwe linki, odbiór wdrożenia"
+    ]
+  ],
+  "findings": [
+    {
+      "id": "F01",
+      "priority": "P2",
+      "title": "Historyczne stawki wyglądają jak aktualne warunki promocji"
+    },
+    {
+      "id": "F02",
+      "priority": "P2",
+      "title": "Główne panele nie pokazują istniejących metryk"
+    },
+    {
+      "id": "F03",
+      "priority": "P2",
+      "title": "Test odbiorczy blokuje się na starej nazwie marki"
+    },
+    {
+      "id": "F04",
+      "priority": "P2",
+      "title": "Potwierdzenie e-maila gubi ofertę wybraną przed rejestracją"
+    },
+    {
+      "id": "F05",
+      "priority": "P2",
+      "title": "Strona katalogu poza zakresem udaje pusty marketplace"
+    },
+    {
+      "id": "F06",
+      "priority": "P2",
+      "title": "Dwa dodatkowe zapytania na każdą kartę katalogu"
+    },
+    {
+      "id": "F07",
+      "priority": "P2",
+      "title": "Panel administratora ładuje firmy sekwencyjnie"
+    },
+    {
+      "id": "F08",
+      "priority": "P2",
+      "title": "Licznik twórców i ich dane są ograniczone do pierwszych 1000 wierszy"
+    },
+    {
+      "id": "F09",
+      "priority": "P2",
+      "title": "Stopka zawiera martwe odsyłacze"
+    },
+    {
+      "id": "F10",
+      "priority": "P2",
+      "title": "Aktualna strona główna jest rozbieżna z zapisanym W-01"
+    }
+  ],
+  "http": [
+    {
+      "path": "/",
+      "first": {
+        "status": 200,
+        "ttfbMs": 61.6,
+        "fullMs": 190.6
+      },
+      "warmMedianMs": 31.1,
+      "warmMaxMs": 64.8,
+      "htmlBytes": 373380,
+      "htmlGzipBytes": 44797,
+      "runs": [
+        {
+          "status": 200,
+          "ttfbMs": 61.6,
+          "fullMs": 190.6
+        },
+        {
+          "status": 200,
+          "ttfbMs": 4.7,
+          "fullMs": 64.8
+        },
+        {
+          "status": 200,
+          "ttfbMs": 3.1,
+          "fullMs": 34.5
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.6,
+          "fullMs": 32.5
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.5,
+          "fullMs": 29.3
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.6,
+          "fullMs": 38
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.4,
+          "fullMs": 31.1
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.1,
+          "fullMs": 28.7
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.4,
+          "fullMs": 28.4
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.1,
+          "fullMs": 27.8
+        }
+      ]
+    },
+    {
+      "scripts": 25,
+      "scriptRawBytes": 1211468,
+      "scriptGzipBytes": 384506
+    },
+    {
+      "path": "/?page=999",
+      "first": {
+        "status": 200,
+        "ttfbMs": 1.8,
+        "fullMs": 15.5
+      },
+      "warmMedianMs": 15.2,
+      "warmMaxMs": 18.6,
+      "htmlBytes": 264252,
+      "htmlGzipBytes": 37312,
+      "runs": [
+        {
+          "status": 200,
+          "ttfbMs": 1.8,
+          "fullMs": 15.5
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.9,
+          "fullMs": 18.6
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.9,
+          "fullMs": 15.2
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.8,
+          "fullMs": 15.6
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.9,
+          "fullMs": 14.3
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.7,
+          "fullMs": 14.9
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.3,
+          "fullMs": 18.3
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.6,
+          "fullMs": 13.3
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.7,
+          "fullMs": 13.2
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2,
+          "fullMs": 16.9
+        }
+      ]
+    },
+    {
+      "path": "/login",
+      "first": {
+        "status": 200,
+        "ttfbMs": 2.6,
+        "fullMs": 2.8
+      },
+      "warmMedianMs": 1.7,
+      "warmMaxMs": 2.8,
+      "htmlBytes": 26093,
+      "htmlGzipBytes": 6665,
+      "runs": [
+        {
+          "status": 200,
+          "ttfbMs": 2.6,
+          "fullMs": 2.8
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.6,
+          "fullMs": 1.8
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.5,
+          "fullMs": 1.7
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.4,
+          "fullMs": 1.6
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.4,
+          "fullMs": 1.6
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.3,
+          "fullMs": 1.5
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.1,
+          "fullMs": 2.4
+        },
+        {
+          "status": 200,
+          "ttfbMs": 2.6,
+          "fullMs": 2.8
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.6,
+          "fullMs": 1.7
+        },
+        {
+          "status": 200,
+          "ttfbMs": 1.2,
+          "fullMs": 1.4
+        }
+      ]
+    }
+  ],
+  "security": {
+    "publicTablesRls": 30,
+    "definerFixedSearchPath": 105,
+    "invokerViews": 2,
+    "privateClientTableGrants": 0
+  },
+  "ui": {
+    "homeMobileWidth": 390,
+    "homeMobileOffersTop": 3348.8125,
+    "homeDesktopWidth": 1280,
+    "homeDesktopOffersTop": 2206.5,
+    "deadFooterLinks": 10
+  },
+  "limits": [
+    "Local environment; no production load test or Core Web Vitals measurement",
+    "No new real provider transactions",
+    "No full all-screen keyboard/contrast/zoom acceptance",
+    "Original pilot remains failing; diagnostic copy is not a fix"
+  ]
+}

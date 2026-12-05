@@ -1,259 +1,423 @@
-import { ArrowRight, HandCoins, Layers, Sparkles, TriangleAlert } from "lucide-react";
+import { MousePointerClick, Percent, UserPlus, Users } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { PageHeader } from "@/components/layout/page-header";
-import { EmptyModule } from "@/components/states/empty-module";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Suspense } from "react";
+import { StatValue, StatValueSkeleton } from "@/components/layout/stat-strip";
+import { getPublicEnv } from "@/lib/env";
+import { formatMinorCurrency } from "@/lib/money";
+import { requireViewer, type Viewer } from "@/modules/accounts/viewer";
+import { settled } from "@/modules/attribution/components/result-metrics";
+import { getAttributionSummary, listCustomerReferrals } from "@/modules/attribution/queries";
+import { getCommissionWorkspace } from "@/modules/commissions/queries";
+import { getFinanceWorkspace } from "@/modules/finance/queries";
+import { getPaymentMetrics } from "@/modules/payments/queries";
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { formatCommissionRange } from "@/lib/money";
-import { requireViewer } from "@/modules/accounts/viewer";
-import { APP_CATEGORY_LABELS, APP_PLATFORM_LABELS } from "@/modules/catalog/constants";
-import { CopyableField } from "@/modules/programs/components/copy-value-button";
+  BalanceCard,
+  BalanceSkeleton,
+  BalanceUnavailable,
+} from "@/modules/programs/components/home/balance-card";
+import { CardTitle, HomeCard, Unavailable } from "@/modules/programs/components/home/card";
 import {
+  EarningsCard,
+  EarningsSkeleton,
+  EarningsUnavailable,
+} from "@/modules/programs/components/home/earnings-card";
+import { GetStarted, GetStartedSkeleton } from "@/modules/programs/components/home/get-started";
+import { RememberSetupDone } from "@/modules/programs/components/home/get-started-hide";
+import {
+  firstName,
+  GreetingFrame,
+  GreetingSkeleton,
+  GreetingText,
+  stepsLeftLine,
+} from "@/modules/programs/components/home/greeting";
+import {
+  byLargest,
+  earnedInMonth,
+  lastMonths,
+  mainCurrency,
+  mergeActivity,
+  monthKey,
+  monthLabel,
+  monthlyTotals,
+  monthOverMonth,
+  openStepCount,
+  percentOf,
+  relativeTime,
+  type SetupDone,
+} from "@/modules/programs/components/home/home-data";
+import {
+  type ProgramCardData,
+  ProgramCards,
+  ProgramCardsSkeleton,
+  ProgramCardsUnavailable,
+} from "@/modules/programs/components/home/program-cards";
+import {
+  type ActivityItem,
+  RecentActivity,
+  RecentActivitySkeleton,
+  RecentActivityUnavailable,
+} from "@/modules/programs/components/home/recent-activity";
+import { ResultsStrip } from "@/modules/programs/components/home/results-strip";
+import {
+  SimilarApps,
+  SimilarAppsSkeleton,
+  SimilarAppsUnavailable,
+} from "@/modules/programs/components/home/similar-apps";
+import { TopLinks, TopLinksSkeleton, TopLinksUnavailable } from "@/modules/programs/components/home/top-links";
+import {
+  type CreatorProgramSummary,
   listCreatorProgramMemberships,
   listSimilarAppsForCreator,
 } from "@/modules/programs/queries";
 
-export const metadata: Metadata = { title: "Overview" };
+export const metadata: Metadata = { title: "Home" };
 
-export default async function CreatorOverviewPage() {
-  const viewer = await requireViewer("/creator");
-  const ready = (viewer.creator?.socialLinkCount ?? 0) > 0;
-  const [programs, similarApps] = await Promise.all([
-    listCreatorProgramMemberships(viewer.userId),
-    listSimilarAppsForCreator(viewer.userId, 3),
-  ]);
+type Settled<T> = Promise<T | undefined>;
+type Attribution = Awaited<ReturnType<typeof getAttributionSummary>>;
+type Commissions = Awaited<ReturnType<typeof getCommissionWorkspace>>;
+type Finance = Awaited<ReturnType<typeof getFinanceWorkspace>>;
+type Payments = Awaited<ReturnType<typeof getPaymentMetrics>>;
+type Referrals = Awaited<ReturnType<typeof listCustomerReferrals>>;
+
+/** Everything the page reads, started once and awaited only inside each card's <Suspense>. */
+type HomeData = {
+  viewer: Promise<Viewer>;
+  programs: Settled<CreatorProgramSummary[]>;
+  attribution: Settled<Attribution>;
+  commissions: Settled<Commissions>;
+  finance: Settled<Finance>;
+  payments: Settled<Payments>;
+  referrals: Settled<Referrals>;
+};
+
+const format = (minor: bigint | string, currency: string) => formatMinorCurrency(minor, currency);
+
+/** One formatted line per currency of a commission total; EUR 0 before the first one. */
+function perCurrency(commissions: Commissions, field: "accrued_this_month" | "paid"): string[] {
+  if (commissions.totals.length === 0) return [format(0n, "EUR")];
+  return commissions.totals.map((total) => format(total[field], total.currency));
+}
+
+/** Undefined when a query the steps need failed. */
+async function loadSetup({ viewer, programs, attribution }: HomeData): Promise<SetupDone | undefined> {
+  const [{ creator }, list, summary] = await Promise.all([viewer, programs, attribution]);
+  if (!list) return undefined;
+  return {
+    social: (creator?.socialLinkCount ?? 0) > 0,
+    join: list.length > 0,
+    // Joining creates the default link; a named one is any other.
+    link: list.some((program) => program.links.some((link) => !link.isDefault)),
+    // Unknown clicks keep the step open rather than hiding the card.
+    click: (summary?.clicks ?? 0) > 0,
+  };
+}
+
+async function Greeting({ data }: { data: HomeData }) {
+  const [viewer, setup, commissions] = await Promise.all([data.viewer, loadSetup(data), data.commissions]);
+  const name = firstName(viewer.displayName);
+  const open = setup ? openStepCount(setup) : 0;
+  if (open > 0) return <GreetingText title={`Let's get started, ${name}`} subtitle={stepsLeftLine(open)} />;
+
+  let subtitle = "Here's how your links are doing.";
+  const change = commissions ? monthOverMonth(commissions.earnings, new Date()) : null;
+  if (change) {
+    const difference = change.current - change.previous;
+    const month = monthLabel(change.previousMonth, "long");
+    const amount = formatMinorCurrency(difference < 0n ? -difference : difference, change.currency);
+    subtitle =
+      difference === 0n
+        ? `You earned the same as in ${month}.`
+        : `You earned ${amount} ${difference > 0n ? "more" : "less"} than in ${month}.`;
+  }
+  return <GreetingText title={`Welcome back, ${name}`} subtitle={subtitle} />;
+}
+
+/** Shown only while a step is open; once all are done, the browser remembers to skip the placeholder. */
+async function GetStartedCards({ data }: { data: HomeData }) {
+  const [viewer, setup, programs] = await Promise.all([data.viewer, loadSetup(data), data.programs]);
+  if (!setup || !programs) {
+    return (
+      <HomeCard titleId="get-started-heading">
+        <CardTitle id="get-started-heading">Get started</CardTitle>
+        <Unavailable />
+      </HomeCard>
+    );
+  }
+  if (openStepCount(setup) === 0) return <RememberSetupDone />;
+  return (
+    <GetStarted
+      done={setup}
+      programs={programs}
+      host={new URL(getPublicEnv().NEXT_PUBLIC_SITE_URL).host}
+      storageKey={`boostlink:hide-get-started:${viewer.userId}`}
+    />
+  );
+}
+
+/** This month's commission, and six months of net commission in the main currency. */
+async function Earnings({ data }: { data: HomeData }) {
+  const commissions = await data.commissions;
+  if (!commissions) return <EarningsUnavailable />;
+  const now = new Date();
+  const months = lastMonths(now, 6);
+  const labels = months.map((key) => monthLabel(key));
+
+  let chart: React.ComponentProps<typeof EarningsCard>["chart"] = null;
+  const currency = mainCurrency(commissions.earnings);
+  if (currency) {
+    const totals = monthlyTotals(commissions.earnings, currency, months);
+    if (totals.some((total) => total !== 0n)) {
+      chart = {
+        // Plotted only: minor units of one currency, far below 2^53.
+        points: totals.map((total, index) => ({ month: labels[index], value: Number(total) })),
+        callout: `${labels.at(-1)} · ${format(totals.at(-1)!, currency)}`,
+      };
+    }
+  }
+
+  const change = monthOverMonth(commissions.earnings, now);
+  let changeLabel: string | null = null;
+  if (change) {
+    const difference = change.current - change.previous;
+    const sign = difference < 0n ? "−" : "+";
+    changeLabel = `${sign}${format(difference < 0n ? -difference : difference, change.currency)} vs ${monthLabel(change.previousMonth)}`;
+  }
 
   return (
-    <>
-      <PageHeader
-        title={`Hi, ${viewer.displayName}`}
-        description="Your earnings, results and programs in one place."
-        actions={
-          <Button asChild size="lg">
-            <Link href="/">Browse apps</Link>
-          </Button>
-        }
-      />
-      <div className="flex flex-col gap-8">
-        {!ready ? (
-          <Alert>
-            <TriangleAlert />
-            <AlertTitle>Add a social profile to start promoting</AlertTitle>
-            <AlertDescription>
-              Companies need to see where you post before you can join a program.
-            </AlertDescription>
-            <AlertAction>
-              <Button asChild size="sm" variant="outline">
-                <Link href="/creator/settings">Add profile</Link>
-              </Button>
-            </AlertAction>
-          </Alert>
-        ) : null}
+    <EarningsCard
+      amounts={perCurrency(commissions, "accrued_this_month")}
+      change={changeLabel}
+      months={labels}
+      chart={chart}
+    />
+  );
+}
 
-        <section aria-labelledby="earnings-heading" className="flex flex-col gap-3">
-          <h2 id="earnings-heading" className="text-lg font-semibold">
-            Earnings and results
-          </h2>
-          <EmptyModule
-            icon={HandCoins}
-            title="No earnings or referral activity yet"
-            description="Clicks, registered customers, paying subscribers and recurring commission appear here once people sign up through your links or referral codes."
-          />
-        </section>
+/** Available from finance (as on Payouts); pending and paid from the commission totals. */
+async function Balance({ data }: { data: HomeData }) {
+  const [finance, commissions] = await Promise.all([data.finance, data.commissions]);
+  if (!finance || !commissions) return <BalanceUnavailable />;
+  const available = byLargest(finance.available.map((row) => ({ minor: row.available_minor, currency: row.currency })));
+  const [primary = { minor: "0", currency: "EUR" }, ...others] = available;
+  const amounts = [
+    ...finance.available.map((row) => row.available_minor),
+    ...commissions.totals.flatMap((total) => [total.accrued_this_month, total.paid]),
+  ];
+  return (
+    <BalanceCard
+      available={format(primary.minor, primary.currency)}
+      otherAvailable={others.map((row) => format(row.minor, row.currency))}
+      pending={perCurrency(commissions, "accrued_this_month")}
+      unlockMonth={monthLabel(monthKey(new Date()), "long")}
+      paid={perCurrency(commissions, "paid")}
+      withdraw={BigInt(primary.minor) > 0n ? format(primary.minor, primary.currency) : null}
+      empty={amounts.every((amount) => BigInt(amount) === 0n)}
+    />
+  );
+}
 
-        <section aria-labelledby="programs-heading" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="programs-heading" className="text-lg font-semibold">
-              Your programs
-            </h2>
-            {programs.length > 0 ? (
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/creator/programs">
-                  View all ({programs.length})
-                  <ArrowRight data-icon="inline-end" />
-                </Link>
-              </Button>
-            ) : null}
-          </div>
+const unavailableResult = <StatValue value="—" caption="Unavailable" muted />;
+const count = new Intl.NumberFormat("en");
+const signupsOf = (summary: Attribution) => summary.registrations + summary.code_registrations;
 
-          {programs.length === 0 ? (
-            <EmptyModule
-              icon={Layers}
-              title="You haven’t joined a program yet"
-              description="Join an app’s program in the marketplace to get your referral link and code immediately."
-            >
-              <Button asChild variant="outline">
-                <Link href="/">Find an app</Link>
-              </Button>
-            </EmptyModule>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {programs.slice(0, 4).map((program) => (
-                <Card key={program.membershipId} className="flex flex-col justify-between">
-                  <CardHeader className="gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        {program.logoUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={program.logoUrl}
-                            alt=""
-                            className="size-10 shrink-0 rounded-lg border bg-background object-contain"
-                          />
-                        ) : (
-                          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">
-                            {program.appName.slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <CardTitle className="truncate text-base">{program.appName}</CardTitle>
-                          <CardDescription className="truncate text-xs">
-                            {program.organizationName}
-                          </CardDescription>
-                        </div>
-                      </div>
-                      <CardAction>
-                        <span className="tabular rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-                          {formatCommissionRange(
-                            program.minCommissionBps,
-                            program.maxCommissionBps,
-                          )}
-                        </span>
-                      </CardAction>
-                    </div>
-                  </CardHeader>
+async function ClicksResult({ data }: { data: HomeData }) {
+  const summary = await data.attribution;
+  if (!summary) return unavailableResult;
+  return <StatValue value={count.format(summary.clicks)} caption="On all your links" />;
+}
 
-                  <CardContent className="flex flex-col gap-4">
-                    <CopyableField
-                      label="Referral code"
-                      value={program.referralCode}
-                      copyLabel="Copy code"
-                      toastMessage="Referral code copied."
-                    />
+async function SignupsResult({ data }: { data: HomeData }) {
+  const summary = await data.attribution;
+  if (!summary) return unavailableResult;
+  const share = percentOf(signupsOf(summary), summary.clicks);
+  return (
+    <StatValue
+      value={count.format(signupsOf(summary))}
+      caption={share ? `${share} of clicks` : "Via links and codes"}
+    />
+  );
+}
 
-                    {program.defaultLink ? (
-                      <CopyableField
-                        label={`Referral link (${program.defaultLink.label})`}
-                        value={program.defaultLink.shareUrl}
-                        copyLabel="Copy link"
-                        toastMessage="Referral link copied."
-                      />
-                    ) : null}
+async function PayingResult({ data }: { data: HomeData }) {
+  const [summary, payments] = await Promise.all([data.attribution, data.payments]);
+  if (!payments) return unavailableResult;
+  const share = summary ? percentOf(payments.paying_customers, signupsOf(summary)) : null;
+  return (
+    <StatValue
+      value={count.format(payments.paying_customers)}
+      caption={share ? `${share} of sign-ups` : "Customers who paid"}
+    />
+  );
+}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                      <span className="tabular text-xs text-muted-foreground">
-                        {program.links.length}{" "}
-                        {program.links.length === 1 ? "named link" : "named links"}
-                      </span>
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href={`/creator/programs/${program.slug}`}>
-                          Program & links
-                          <ArrowRight data-icon="inline-end" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+/** Dash until there is a paying customer. */
+async function ClickToPaidResult({ data }: { data: HomeData }) {
+  const [summary, payments] = await Promise.all([data.attribution, data.payments]);
+  if (!summary || !payments) return unavailableResult;
+  const share = payments.paying_customers > 0 ? percentOf(payments.paying_customers, summary.clicks) : null;
+  return share ? (
+    <StatValue value={share} caption="Clicks that paid" />
+  ) : (
+    <StatValue value="—" caption="After the first payment" muted />
+  );
+}
 
-        <section aria-labelledby="suggestions-heading" className="flex flex-col gap-3">
-          <div className="flex flex-col gap-0.5">
-            <h2 id="suggestions-heading" className="text-lg font-semibold">
-              Similar apps to promote
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Matched from the categories of your active programs.
-            </p>
-          </div>
+function Results({ data }: { data: HomeData }) {
+  const cell = (Value: (props: { data: HomeData }) => Promise<React.ReactNode>) => (
+    <Suspense fallback={<StatValueSkeleton />}>
+      <Value data={data} />
+    </Suspense>
+  );
+  return (
+    <ResultsStrip
+      cells={[
+        { icon: MousePointerClick, label: "Clicks", value: cell(ClicksResult) },
+        { icon: UserPlus, label: "Sign-ups", value: cell(SignupsResult) },
+        { icon: Users, label: "Paying customers", value: cell(PayingResult) },
+        { icon: Percent, label: "Click to paid", value: cell(ClickToPaidResult) },
+      ]}
+    />
+  );
+}
 
-          {programs.length === 0 ? (
-            <EmptyModule
-              icon={Sparkles}
-              title="No suggestions yet"
-              description="After you join your first program, we suggest other published apps from the same categories."
-            />
-          ) : similarApps.length === 0 ? (
-            <EmptyModule
-              icon={Sparkles}
-              title="No more apps in your active categories"
-              description="You’ve already joined every published app in the categories you promote. Browse the catalog to explore other categories."
-            >
-              <Button asChild variant="outline">
-                <Link href="/">Browse all categories</Link>
-              </Button>
-            </EmptyModule>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-3">
-              {similarApps.map((app) => (
-                <Card key={app.appId} className="flex flex-col justify-between">
-                  <CardHeader className="gap-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        {app.logoUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={app.logoUrl}
-                            alt=""
-                            className="size-9 shrink-0 rounded-lg border bg-background object-contain"
-                          />
-                        ) : (
-                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
-                            {app.name.slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <CardTitle className="truncate text-base">{app.name}</CardTitle>
-                          <CardDescription className="truncate text-xs">
-                            {app.organizationName}
-                          </CardDescription>
-                        </div>
-                      </div>
-                      <span className="tabular shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                        {formatCommissionRange(app.minCommissionBps, app.maxCommissionBps)}
-                      </span>
-                    </div>
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{app.tagline}</p>
-                  </CardHeader>
+/** The first two programs, each with its paying customers and this month's commission. */
+async function Programs({ data }: { data: HomeData }) {
+  const [programs, commissions] = await Promise.all([data.programs, data.commissions]);
+  if (!programs) return <ProgramCardsUnavailable />;
+  const thisMonth = monthKey(new Date());
+  const cards: ProgramCardData[] = await Promise.all(
+    programs.slice(0, 2).map(async (program) => {
+      const payments = await settled(() => getPaymentMetrics(program.appId));
+      const earned = earnedInMonth(commissions?.earnings ?? [], thisMonth, program.appId);
+      return {
+        program,
+        paying: payments?.paying_customers ?? null,
+        thisMonth: earned ? format(earned.minor, earned.currency) : null,
+      };
+    }),
+  );
+  return <ProgramCards programs={cards} total={programs.length} />;
+}
 
-                  <CardContent className="flex flex-col gap-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {app.sharedCategories.map((category) => (
-                        <Badge key={category} variant="secondary" className="text-[11px]">
-                          {APP_CATEGORY_LABELS[category]}
-                        </Badge>
-                      ))}
-                      {app.platforms.map((platform) => (
-                        <Badge key={platform} variant="outline" className="text-[11px]">
-                          {APP_PLATFORM_LABELS[platform]}
-                        </Badge>
-                      ))}
-                    </div>
-                    <Button variant="outline" size="sm" asChild className="w-full">
-                      <Link href={`/apps/${app.slug}`}>
-                        View program
-                        <ArrowRight data-icon="inline-end" />
-                      </Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+/** Attribution links by clicks; each link's channel comes from the program memberships. */
+async function TopLinksCard({ data }: { data: HomeData }) {
+  const [summary, programs] = await Promise.all([data.attribution, data.programs]);
+  if (!summary) return <TopLinksUnavailable />;
+  const links = (programs ?? []).flatMap((program) => program.links);
+  const channels = new Map(links.map((link) => [link.id, link.channel]));
+  return (
+    <TopLinks
+      links={summary.links.map((link) => ({
+        id: link.link_id,
+        label: link.label,
+        clicks: link.clicks,
+        channel: channels.get(link.link_id) ?? null,
+      }))}
+      hasNamedLink={links.some((link) => !link.isDefault)}
+    />
+  );
+}
+
+function currencySymbol(currency: string): string {
+  return (
+    new Intl.NumberFormat("en", { style: "currency", currency }).formatToParts(0).find((part) => part.type === "currency")
+      ?.value ?? currency
+  );
+}
+
+/** The latest six sign-ups (first page of referrals) and commissions, newest first. */
+async function Activity({ data }: { data: HomeData }) {
+  const [referrals, commissions, programs] = await Promise.all([data.referrals, data.commissions, data.programs]);
+  if (!referrals || !commissions) return <RecentActivityUnavailable />;
+  const now = new Date();
+  const appNames = new Map((programs ?? []).map((program) => [program.appId, program.appName]));
+  const items: ActivityItem[] = mergeActivity(referrals.rows, commissions.earnings, 6).map((event) => {
+    const when = relativeTime(event.at, now);
+    if (event.kind === "signup") {
+      return {
+        id: event.id,
+        kind: "signup",
+        title: `New sign-up via your ${event.source === "code" ? "code" : "link"}`,
+        subtitle: `${event.appName} · ${when}`,
+      };
+    }
+    const amount = BigInt(event.amount);
+    return {
+      id: event.id,
+      kind: "commission",
+      title: `Commission · ${appNames.get(event.appId) ?? "Archived program"} ${event.planName}`,
+      subtitle: `Customer #${event.referralId.slice(0, 6).toUpperCase()} · ${when}`,
+      amount: `${amount < 0n ? "−" : "+"}${format(amount < 0n ? -amount : amount, event.currency)}`,
+      symbol: currencySymbol(event.currency),
+    };
+  });
+  const first = programs?.[0];
+  return <RecentActivity items={items} app={first ? { name: first.appName, logoUrl: first.logoUrl } : null} />;
+}
+
+/** Suggestions come from the categories of joined programs; without one there's nothing to load. */
+async function SimilarAppsCard({ data }: { data: HomeData }) {
+  const [{ userId }, programs] = await Promise.all([data.viewer, data.programs]);
+  if (!programs) return <SimilarAppsUnavailable />;
+  if (programs.length === 0) return <SimilarApps apps={[]} hasPrograms={false} />;
+  const apps = await settled(() => listSimilarAppsForCreator(userId, 3));
+  return apps ? <SimilarApps apps={apps} hasPrograms /> : <SimilarAppsUnavailable />;
+}
+
+/**
+ * The page itself awaits nothing: every query starts here and is awaited
+ * only inside the <Suspense> of the card that needs it, so navigating Home
+ * shows the frame at once and each card streams in on its own. A failed
+ * query (`settled` → undefined) shows "Unavailable" in its card only.
+ */
+export default function CreatorHomePage() {
+  const viewer = requireViewer("/creator");
+  const data: HomeData = {
+    viewer,
+    programs: viewer.then((current) => settled(() => listCreatorProgramMemberships(current.userId))),
+    attribution: settled(() => getAttributionSummary()),
+    commissions: settled(() => getCommissionWorkspace()),
+    finance: settled(() => getFinanceWorkspace()),
+    payments: settled(() => getPaymentMetrics()),
+    referrals: settled(() => listCustomerReferrals(undefined, 1)),
+  };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <GreetingFrame>
+        <Suspense fallback={<GreetingSkeleton />}>
+          <Greeting data={data} />
+        </Suspense>
+      </GreetingFrame>
+      <Suspense fallback={<GetStartedSkeleton />}>
+        <GetStartedCards data={data} />
+      </Suspense>
+      {/* Desktop rows: wide card in two thirds, narrow one beside it. Phones: one column in page order. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Suspense fallback={<EarningsSkeleton />}>
+          <Earnings data={data} />
+        </Suspense>
+        <Suspense fallback={<BalanceSkeleton />}>
+          <Balance data={data} />
+        </Suspense>
       </div>
-    </>
+      <Results data={data} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Suspense fallback={<ProgramCardsSkeleton />}>
+          <Programs data={data} />
+        </Suspense>
+        <Suspense fallback={<TopLinksSkeleton />}>
+          <TopLinksCard data={data} />
+        </Suspense>
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Suspense fallback={<RecentActivitySkeleton />}>
+          <Activity data={data} />
+        </Suspense>
+        <Suspense fallback={<SimilarAppsSkeleton />}>
+          <SimilarAppsCard data={data} />
+        </Suspense>
+      </div>
+    </div>
   );
 }
